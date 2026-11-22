@@ -289,66 +289,142 @@ static void box(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
     cv_rect(x, y, w, h, c);
 }
 
-static void bar(int32_t x, int32_t y, int32_t w, int32_t v)
+/* put at most max chars into d (which starts empty), for a fixed-width screen line */
+static void putn(char *d, const char *s, uint32_t max)
 {
-    int32_t n = (int32_t)(w * (clamp(v, -120, 120) + 120) / 240u);
-    cv_rect(x, y, w, 3, C_DIM);
-    cv_rect(x, y, n, 3, C_HI);
+    while (*d && max) { d++; max--; }
+    while (*s && max) { *d++ = *s++; max--; }
+    *d = 0;
+}
+
+/* One 48-row canvas is reused for five bands.  gfx.c keeps only that strip in
+ * the pool; the LCD (and the host emulator's framebuffer) retains every row
+ * once it has been blitted, so five blits fill the whole 240 x 240 screen. */
+static void band_begin(void) { cv_begin(240, 48, C_BLACK); }
+
+static void header_band(uint32_t now)
+{
+    char t[32], n[8];
+    cv_text(6, 1, &FONT_M, APP_NAME, C_HI);
+    int_text((int32_t)nimb_engine_bpm(), n);
+    t[0] = 0;
+    putn(t, "BPM ", 32);
+    putn(t, n, 32);
+    cv_text(140, 1, &FONT_M, t, C_AMB);
+    if (set_dirty) cv_rect(230, 6, 4, 4, C_HI);
+    cv_rect(4, 28, 232, 1, C_LINE);
+    t[0] = 0;
+    if (now < ui.msg_until) {
+        putn(t, ui.msg[0], 28);
+        if (ui.msg[1][0] && strlen(t) < 26) {
+            putn(t, " ", 28);
+            putn(t, ui.msg[1], 28);
+        }
+    } else {
+        putn(t, "FREE ", 28);
+        int_text((int32_t)nimb_engine_mem_free(), n);
+        putn(t, n, 28);
+    }
+    cv_text(6, 31, &FONT_S, t, C_AMB);
+}
+
+static void channel_band_cell(uint32_t c, int32_t x, uint32_t now)
+{
+    char t[32], n[8];
+    uint16_t frame = (int32_t)c == ui.ch ? C_HI : set.ch[c].mute ? C_DIM : C_LINE;
+    uint16_t ink = set.ch[c].mute ? C_DIM : C_WHITE;
+    uint32_t s;
+
+    box(x + 1, 0, 118, 24, C_LINE);
+    cv_rect(x + 1, 0, 118, 1, frame);
+    cv_rect(x + 1, 23, 118, 1, frame);
+    cv_rect(x + 1, 0, 1, 24, frame);
+    cv_rect(x + 118, 0, 1, 24, frame);
+    ch_text(c, t);
+    cv_text(x + 5, 0, &FONT_S, t, ink);
+    int_text(set.ch[c].gain, n);
+    cv_text(x + 34, 0, &FONT_S, n, C_HI);
+    for (s = 0; s < NIMB_SLOTS; s++) {
+        int32_t sx = x + 70 + (int32_t)s * 12;
+        uint8_t on = set.ch[c].fxtype[s] != NIMB_FX_NONE && !set.ch[c].bypass[s];
+        uint8_t sel = (int32_t)c == ui.ch && s == (uint32_t)ui.slot;
+        box(sx, 2, 10, 10, sel ? C_HI : on ? C_AMB : C_DIM);
+        if (sel && on) box(sx + 3, 5, 4, 4, C_BLACK);
+    }
+    t[0] = 'L';
+    int_text(set.ch[c].low, n); putn(t, n, 32);
+    putn(t, " M", 32); int_text(set.ch[c].mid, n); putn(t, n, 32);
+    putn(t, " H", 32); int_text(set.ch[c].high, n); putn(t, n, 32);
+    cv_text(x + 5, 12, &FONT_XS, t, C_GRAY);
+    if (ui.inj_flash[c]) {
+        if (now < ui.msg_until) cv_rect(x + 113, 4, 4, 4, C_HI);
+        else ui.inj_flash[c] = 0;
+    }
+}
+
+static void matrix_band(void)
+{
+    uint32_t c, s;
+    char n[8];
+    cv_text(6, 2, &FONT_S, "MATRIX", C_GRAY);
+    for (s = 0; s < NIMB_CH; s++) {
+        int_text((int32_t)s + 1, n);
+        cv_text(64 + (int32_t)s * 40, 2, &FONT_S, n, C_GRAY);
+    }
+    for (c = 0; c < NIMB_CH; c++) {
+        int32_t cy = 16 + (int32_t)c * 8;
+        int_text((int32_t)c + 1, n);
+        cv_text(32, cy, &FONT_S, n, C_GRAY);
+        for (s = 0; s < NIMB_CH; s++) {
+            int32_t v = set.matrix[c][s];
+            int32_t x = 64 + (int32_t)s * 40;
+            cv_rect(x, cy, 36, 7, C_DIM);
+            if (v > 0) cv_rect(x, cy, (36 * v + 127) / 127, 7, C_AMB);
+            else if (v < 0) cv_rect(x + 36 + (36 * v) / 127, cy, (-36 * v) / 127, 7, C_HI);
+        }
+    }
+}
+
+static void detail_band(void)
+{
+    char t[32], n[8];
+    uint8_t byp = set.ch[ui.ch].bypass[ui.slot];
+    cv_text(6, 1, &FONT_M, FX_NAME[set.ch[ui.ch].fxtype[ui.slot]], C_HI);
+    cv_text(150, 1, &FONT_M, byp ? "BYP" : "ON", byp ? C_DIM : C_AMB);
+    t[0] = 'C';
+    int_text((int32_t)ui.ch + 1, n); putn(t, n, 32);
+    putn(t, " S", 32); int_text((int32_t)ui.slot + 1, n); putn(t, n, 32);
+    putn(t, " G", 32); int_text(set.ch[ui.ch].gain, n); putn(t, n, 32);
+    putn(t, " O", 32); int_text(set.ch[ui.ch].out, n); putn(t, n, 32);
+    putn(t, " P", 32); int_text(set.ch[ui.ch].pan, n); putn(t, n, 32);
+    cv_text(6, 27, &FONT_S, t, C_GRAY);
 }
 
 static void draw(void)
 {
-    uint32_t c, s;
-    char t[24], n[8];
     uint32_t now = plat_ms();
-    cv_begin(240, 48, C_BLACK);
 
-    cv_text(3, 0, &FONT_XS, APP_NAME, C_HI);
-    int_text((int32_t)nimb_engine_bpm(), n);
-    text_cat(t, "BPM "); text_cat(t, n);
-    cv_text(78, 0, &FONT_XS, t, C_GRAY);
-    if (now < ui.msg_until) {
-        text_cat(t, ui.msg[0]);
-        if (ui.msg[1][0]) { text_cat(t, " "); text_cat(t, ui.msg[1]); }
-    } else {
-        text_cat(t, "MEM ");
-        int_text((int32_t)nimb_engine_mem_free(), n);
-        text_cat(t, n);
-    }
-    cv_text(150, 0, &FONT_XS, t, C_AMB);
-
-    for (c = 0; c < NIMB_CH; c++) {
-        int32_t x = (int32_t)c * 60;
-        box(x + 1, 12, 58, 16, (int32_t)c == ui.ch ? C_HI : set.ch[c].mute ? C_DIM : C_LINE);
-        ch_text(c, t);
-        cv_text(x + 4, 13, &FONT_XS, t, set.ch[c].mute ? C_DIM : C_WHITE);
-        bar(x + 22, 15, 34, set.ch[c].gain);
-        for (s = 0; s < NIMB_SLOTS; s++) {
-            int32_t sx = x + 4 + (int32_t)s * 14;
-            uint8_t on = set.ch[c].fxtype[s] != NIMB_FX_NONE && !set.ch[c].bypass[s];
-            box(sx, 22, 12, 5, (int32_t)c == ui.ch && s == (uint32_t)ui.slot ? C_HI : on ? C_AMB : C_DIM);
-        }
-        if (ui.inj_flash[c]) {
-            if (now < ui.msg_until) cv_rect(x + 52, 13, 5, 5, C_HI);
-            else ui.inj_flash[c] = 0;
-        }
-    }
-
-    cv_text(3, 31, &FONT_XS, "MATRIX", C_GRAY);
-    for (c = 0; c < NIMB_CH; c++) {
-        for (s = 0; s < NIMB_CH; s++) {
-            int32_t v = set.matrix[c][s];
-            int32_t x = 52 + (int32_t)s * 13, y = 31 + (int32_t)c * 4;
-            cv_rect(x, y, 11, 3, C_DIM);
-            if (v > 0) cv_rect(x, y, (11 * v + 127) / 127, 3, C_AMB);
-            else if (v < 0) cv_rect(x + 11 + (11 * v) / 127, y, (-11 * v) / 127, 3, C_HI);
-        }
-    }
-    t[0] = 'S'; t[1] = 'L'; t[2] = 'O'; t[3] = 'T'; t[4] = ' '; t[5] = (char)('1' + ui.slot); t[6] = 0;
-    text_cat(t, " ");
-    text_cat(t, FX_NAME[set.ch[ui.ch].fxtype[ui.slot]]);
-    cv_text(112, 31, &FONT_XS, t, C_GRAY);
+    band_begin();
+    header_band(now);
     cv_blit(0, 0);
+
+    band_begin();
+    channel_band_cell(0, 0, now);
+    channel_band_cell(1, 120, now);
+    cv_blit(0, 48);
+
+    band_begin();
+    channel_band_cell(2, 0, now);
+    channel_band_cell(3, 120, now);
+    cv_blit(0, 96);
+
+    band_begin();
+    matrix_band();
+    cv_blit(0, 144);
+
+    band_begin();
+    detail_band();
+    cv_blit(0, 192);
 }
 
 void app_ui_init(void)

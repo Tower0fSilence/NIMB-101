@@ -117,7 +117,9 @@ fixture before E2 changes the engine.
   followed by a reconstruction filter and limiter. The device format cannot be
   changed; 16 kHz / 12-bit exist only inside the loop.
 - 304 KiB of the 344 KiB `POOL` is reserved for effect memory; the rest is
-  headroom. The 240×48 canvas costs 23 KiB of `.bss`, not pool.
+  headroom. The 240×48 canvas costs 23 KiB of `.bss`, not pool. `draw()` reuses
+  that strip for five bands at y = 0/48/96/144/192, so the whole 240×240 LCD is
+  readable with large fonts without taking delay memory away from the effects.
 - `nimb_engine_watchdog()` catches non-finite state and resets the graph.
 
 ## App settings (`app\fm1.toml`)

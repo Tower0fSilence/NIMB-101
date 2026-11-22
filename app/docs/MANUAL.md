@@ -15,11 +15,15 @@ The full 68-effect catalogue comes in E2.
 
 ## The screen
 
-The top line shows the name, the tempo and, briefly, the last action (or the
-free delay-memory count when idle). The four strips show channel number, input
-gain, and four effect slots — filled slots are amber, bypassed or empty ones
-are dim. Below them the 4×4 matrix shows each routing as a bar; right of it
-the selected slot's effect is named.
+The screen fills all 240×240 pixels, in five bands. The header shows the name,
+the tempo and, briefly, the last action (or the free delay-memory count when
+idle); a small marker appears while settings are unsaved. The next two bands
+hold one pair of channel strips each: channel number, input gain, four effect
+slots (filled slots amber, bypassed or empty ones dim) and the low/mid/high EQ.
+The selected strip has a bright border. Below them the 4×4 matrix shows every
+routing as a bar. The bottom band names the selected slot's effect in large
+letters, says whether it is on or bypassed, and lists channel, slot, gain,
+output and pan.
 
 ## Controls
 
