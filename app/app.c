@@ -1,0 +1,411 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * NIMB-101: the board UI over the feedback engine.
+ *
+ * Keys inject noise into a channel (keys 0-3) or toggle its mute (keys 4-7);
+ * the other keys inject by key number modulo four.  The buttons and encoders
+ * edit the E1 strip parameters and the four effect slots.  The audio itself is
+ * entirely in engine.c and is compiled as an -O2 unit.
+ */
+#include "engine/engine.h"
+#include <stdlib.h>
+#include <string.h>
+
+static nimb_settings_t set;
+static uint8_t set_dirty;
+
+static const char *const BTN_NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ",
+                                         "PLAY", "REC", "CH-", "CH+"};
+static const char *const ENC_NAME[NE] = {"SELECT", "ALGO", "PRESET", "K1", "K2", "K3", "K4"};
+static const char *const FX_NAME[NIMB_FX_N] = {"NONE", "LP1", "DLY1"};
+
+/* --------------------------------------------------------------------- UI --- */
+static struct {
+    char msg[2][24];
+    uint32_t msg_until;
+    uint32_t keys, btn;
+    uint8_t vel[NKEYS], prs[NKEYS];
+    int32_t last_key;
+    int32_t ch, slot;                    /* selected strip and effect slot */
+    uint32_t rec_t;
+    int32_t turns[NE];
+    uint32_t turned_at[NE];
+    uint8_t inj_flash[NIMB_CH];
+    uint8_t redraw;
+} ui;
+
+static void text_cat(char *d, const char *s)
+{
+    while (*d) d++;
+    while (*s) *d++ = *s++;
+    *d = 0;
+}
+
+static void int_text(int32_t v, char *b)
+{
+    char t[12];
+    int n = 0;
+    uint32_t u = (uint32_t)(v < 0 ? -v : v);
+    do t[n++] = (char)('0' + u % 10u); while ((u /= 10u) && n < 11);
+    if (v < 0) *b++ = '-';
+    while (n) *b++ = t[--n];
+    *b = 0;
+}
+
+static void ch_text(uint32_t c, char *b)
+{
+    b[0] = 'C';
+    b[1] = 'H';
+    b[2] = (char)('1' + (int32_t)c);
+    b[3] = 0;
+}
+
+void app_say(const char *a, const char *b)
+{
+    uint32_t i;
+    char t[48];
+    for (i = 0; i < 23u && a && a[i]; i++) ui.msg[0][i] = a[i];
+    ui.msg[0][i] = 0;
+    for (i = 0; i < 23u && b && b[i]; i++) ui.msg[1][i] = b[i];
+    ui.msg[1][i] = 0;
+    ui.msg_until = plat_ms() + 1300u;
+    ui.redraw = 1;
+    if (ann_on()) {
+        t[0] = 0;
+        text_cat(t, ui.msg[0]);
+        if (ui.msg[1][0]) { text_cat(t, " "); text_cat(t, ui.msg[1]); }
+        ann_say(t, 0, ANN_NOW);
+    }
+}
+
+/* a screen reader that has just started listening hears the whole board */
+static void speak(void)
+{
+    char t[144], n[12];
+    if (ann_on() && ann_where()) {
+        t[0] = 0;
+        text_cat(t, APP_NAME ". BOARD. ");
+        int_text((int32_t)nimb_engine_bpm(), n);
+        text_cat(t, "TEMPO "); text_cat(t, n);
+        for (uint32_t c = 0; c < NIMB_CH; c++) {
+            text_cat(t, ". "); ch_text(c, n); text_cat(t, n);
+            text_cat(t, set.ch[c].mute ? " MUTED" : " LIVE");
+            text_cat(t, " FX ");
+            text_cat(t, FX_NAME[set.ch[c].fxtype[ui.slot < NIMB_SLOTS ? ui.slot : 0u]]);
+        }
+        ann_say(t, 0, ANN_NOW);
+    }
+    ann_tick(plat_ms());
+}
+
+/* --------------------------------------------------------------- settings --- */
+
+static void settings_defaults(void)
+{
+    nimb_engine_defaults(&set);
+    set_dirty = 1;
+}
+
+static void settings_load(void)
+{
+    if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || !nimb_engine_valid(&set))
+        settings_defaults();
+}
+
+static void settings_apply(void)
+{
+    nimb_engine_apply(&set);
+    set_dirty = 1;
+    ui.redraw = 1;
+}
+
+static void settings_save(void)
+{
+    if (plat_store_save(OBJ_SETTINGS, &set, sizeof set) == 0) {
+        set_dirty = 0;
+        app_say("SAVED", "");
+    } else {
+        app_say("SAVE", "FAILED");
+    }
+}
+
+/* ------------------------------------------------------------------- audio --- */
+
+void app_init(void)
+{
+    settings_load();
+    set_dirty = 0;
+    nimb_engine_apply(&set);
+    nimb_engine_reset();
+}
+
+void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
+{
+    nimb_engine_render(lr, n, master_q12);
+}
+
+void app_panic(void)
+{
+    nimb_engine_reset();
+}
+
+/* ------------------------------------------------------------------- input --- */
+
+static void change_ch(int32_t d)
+{
+    char b[4];
+    ui.ch = (ui.ch + d + (int32_t)NIMB_CH) % (int32_t)NIMB_CH;
+    b[0] = (char)('1' + ui.ch);
+    b[1] = 0;
+    app_say("CHANNEL", b);
+}
+
+static void change_slot(int32_t d)
+{
+    char b[2];
+    ui.slot = (ui.slot + d + (int32_t)NIMB_SLOTS) % (int32_t)NIMB_SLOTS;
+    b[0] = (char)('1' + ui.slot);
+    b[1] = 0;
+    app_say("SLOT", b);
+}
+
+static void change_fx(int32_t d)
+{
+    int32_t t = (int32_t)set.ch[ui.ch].fxtype[ui.slot];
+    t = (t + d + (int32_t)NIMB_FX_N) % (int32_t)NIMB_FX_N;
+    set.ch[ui.ch].fxtype[ui.slot] = (uint8_t)t;
+    settings_apply();
+    app_say(FX_NAME[t], "");
+}
+
+static void change_param(int32_t enc, int32_t d)
+{
+    static const uint8_t map[4] = {0, 1, 2, 3};    /* K1..K4 -> input gain, low, mid, high */
+    int32_t i = enc - EN_K1;
+    int8_t *p;
+    if (i < 0 || i > 3) return;
+    i = map[i];
+    p = i == 0 ? &set.ch[ui.ch].gain : i == 1 ? &set.ch[ui.ch].low :
+        i == 2 ? &set.ch[ui.ch].mid : &set.ch[ui.ch].high;
+    *p = (int8_t)clamp((int32_t)*p + d, -120, 120);
+    settings_apply();
+    {
+        char a[8], b[8];
+        ch_text((uint32_t)ui.ch, a);
+        int_text(*p, b);
+        app_say(a, b);
+    }
+}
+
+static void toggle_mute(uint32_t c)
+{
+    char a[4], b[8];
+    if (c >= NIMB_CH) return;
+    set.ch[c].mute ^= 1u;
+    nimb_engine_apply(&set);
+    set_dirty = 1;
+    ui.redraw = 1;
+    ch_text(c, a);
+    app_say(a, set.ch[c].mute ? "MUTED" : "LIVE");
+}
+
+static void input(void)
+{
+    uint32_t keys, btn = plat_buttons(), k;
+    int32_t e;
+    touch_poll();
+    keys = touch_keys();
+    for (k = 0; k < NKEYS; k++) {
+        uint32_t bit = 1u << k;
+        if ((keys & bit) && !(ui.keys & bit)) {
+            uint32_t v = touch_vel(k), c = k & (NIMB_CH - 1u);
+            ui.vel[k] = (uint8_t)v;
+            ui.prs[k] = 0;
+            ui.last_key = (int32_t)k;
+            if (k < 8u && (k & 4u)) {
+                toggle_mute(c);
+            } else {
+                nimb_engine_inject(c, v);
+                ui.inj_flash[c] = 1;
+                {
+                    char a[4];
+                    ch_text(c, a);
+                    app_say("INJECT", a);
+                }
+            }
+        } else if (!(keys & bit) && (ui.keys & bit)) {
+            ui.prs[k] = 0;
+        } else if ((keys & bit) && touch_pressure(k) != ui.prs[k]) {
+            ui.prs[k] = touch_pressure(k);
+            ui.redraw = 1;
+        }
+    }
+    for (k = 0; k < NB; k++) {
+        uint32_t bit = 1u << k;
+        if (!(btn & bit) || (ui.btn & bit)) continue;
+        if (k == B_SAVE) settings_save();
+        else if (k == B_SEL) change_ch(1);
+        else if (k == B_LFO) change_ch(-1);
+        else if (k == B_FX) change_slot(1);
+        else if (k == B_ENV) change_slot(-1);
+        else if (k == B_EDIT) {
+            set.ch[ui.ch].bypass[ui.slot] ^= 1u;
+            settings_apply();
+            app_say(set.ch[ui.ch].bypass[ui.slot] ? "BYPASS" : "INSERT", FX_NAME[set.ch[ui.ch].fxtype[ui.slot]]);
+        } else if (k == B_GLO) toggle_mute((uint32_t)ui.ch);
+        else if (k == B_HOME) { nimb_engine_reset(); app_say("RESET", ""); }
+        else if (k == B_REC) {
+            nimb_engine_tap(plat_ms());
+            set.bpm = (uint16_t)nimb_engine_bpm();
+            set_dirty = 1;
+            {
+                char b[8]; int_text(set.bpm, b); app_say("TEMPO", b);
+            }
+        } else if (k == B_OCTDN) change_fx(-1);
+        else if (k == B_OCTUP) change_fx(1);
+        else app_say("BUTTON", BTN_NAME[k]);
+    }
+    for (k = 0; k < NE; k++) {
+        if ((e = plat_enc((int)k)) == 0) continue;
+        ui.turns[k] += e;
+        ui.turned_at[k] = plat_ms();
+        ui.redraw = 1;
+        if (k == EN_SELECT) change_ch(e);
+        else if (k == EN_ALGO) change_slot(e);
+        else if (k == EN_PRESET) change_fx(e);
+        else change_param((int32_t)k, e);
+    }
+    ui.keys = keys;
+    ui.btn = btn;
+    plat_glow(1);
+    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u), keys);
+}
+
+void app_input_only(void) { input(); }
+
+/* ------------------------------------------------------------------- draw --- */
+
+static void box(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
+{
+    cv_rect(x, y, w, h, c);
+}
+
+static void bar(int32_t x, int32_t y, int32_t w, int32_t v)
+{
+    int32_t n = (int32_t)(w * (clamp(v, -120, 120) + 120) / 240u);
+    cv_rect(x, y, w, 3, C_DIM);
+    cv_rect(x, y, n, 3, C_HI);
+}
+
+static void draw(void)
+{
+    uint32_t c, s;
+    char t[24], n[8];
+    uint32_t now = plat_ms();
+    cv_begin(240, 48, C_BLACK);
+
+    cv_text(3, 0, &FONT_XS, APP_NAME, C_HI);
+    int_text((int32_t)nimb_engine_bpm(), n);
+    text_cat(t, "BPM "); text_cat(t, n);
+    cv_text(78, 0, &FONT_XS, t, C_GRAY);
+    if (now < ui.msg_until) {
+        text_cat(t, ui.msg[0]);
+        if (ui.msg[1][0]) { text_cat(t, " "); text_cat(t, ui.msg[1]); }
+    } else {
+        text_cat(t, "MEM ");
+        int_text((int32_t)nimb_engine_mem_free(), n);
+        text_cat(t, n);
+    }
+    cv_text(150, 0, &FONT_XS, t, C_AMB);
+
+    for (c = 0; c < NIMB_CH; c++) {
+        int32_t x = (int32_t)c * 60;
+        box(x + 1, 12, 58, 16, (int32_t)c == ui.ch ? C_HI : set.ch[c].mute ? C_DIM : C_LINE);
+        ch_text(c, t);
+        cv_text(x + 4, 13, &FONT_XS, t, set.ch[c].mute ? C_DIM : C_WHITE);
+        bar(x + 22, 15, 34, set.ch[c].gain);
+        for (s = 0; s < NIMB_SLOTS; s++) {
+            int32_t sx = x + 4 + (int32_t)s * 14;
+            uint8_t on = set.ch[c].fxtype[s] != NIMB_FX_NONE && !set.ch[c].bypass[s];
+            box(sx, 22, 12, 5, (int32_t)c == ui.ch && s == (uint32_t)ui.slot ? C_HI : on ? C_AMB : C_DIM);
+        }
+        if (ui.inj_flash[c]) {
+            if (now < ui.msg_until) cv_rect(x + 52, 13, 5, 5, C_HI);
+            else ui.inj_flash[c] = 0;
+        }
+    }
+
+    cv_text(3, 31, &FONT_XS, "MATRIX", C_GRAY);
+    for (c = 0; c < NIMB_CH; c++) {
+        for (s = 0; s < NIMB_CH; s++) {
+            int32_t v = set.matrix[c][s];
+            int32_t x = 52 + (int32_t)s * 13, y = 31 + (int32_t)c * 4;
+            cv_rect(x, y, 11, 3, C_DIM);
+            if (v > 0) cv_rect(x, y, (11 * v + 127) / 127, 3, C_AMB);
+            else if (v < 0) cv_rect(x + 11 + (11 * v) / 127, y, (-11 * v) / 127, 3, C_HI);
+        }
+    }
+    t[0] = 'S'; t[1] = 'L'; t[2] = 'O'; t[3] = 'T'; t[4] = ' '; t[5] = (char)('1' + ui.slot); t[6] = 0;
+    text_cat(t, " ");
+    text_cat(t, FX_NAME[set.ch[ui.ch].fxtype[ui.slot]]);
+    cv_text(112, 31, &FONT_XS, t, C_GRAY);
+    cv_blit(0, 0);
+}
+
+void app_ui_init(void)
+{
+    touch_on(1);
+    lcd_fill(0, 0, 240, 240, C_BLACK);
+    ui.redraw = 1;
+}
+
+void app_frame(void)
+{
+    uint32_t i, now = plat_ms();
+    input();
+    speak();
+    for (i = 0; i < NE; i++)
+        if (ui.turned_at[i] && now - ui.turned_at[i] >= 400u)
+            ui.turned_at[i] = 0u;            /* the highlight is over */
+    if (ui.msg_until && now >= ui.msg_until) { ui.msg_until = 0; ui.redraw = 1; }
+    if (ui.redraw) { ui.redraw = 0; draw(); }
+}
+
+/* ------------------------------------------------------------ companion --- */
+
+int app_file_busy(void) { return 0; }
+
+void app_file_changed(uint32_t obj)
+{
+    if (obj != OBJ_SETTINGS) return;
+    settings_load();
+    set_dirty = 0;
+    nimb_engine_apply(&set);
+    nimb_engine_reset();
+    ui.redraw = 1;
+}
+
+#ifdef PLAT_HOST
+int app_expect(const char *what, int *got)
+{
+    if (!strcmp(what, "ch")) *got = ui.ch;
+    else if (!strcmp(what, "slot")) *got = ui.slot;
+    else if (!strcmp(what, "fx")) *got = set.ch[ui.ch].fxtype[ui.slot];
+    else if (!strcmp(what, "bypass")) *got = set.ch[ui.ch].bypass[ui.slot];
+    else if (!strcmp(what, "gain")) *got = set.ch[ui.ch].gain;
+    else if (!strcmp(what, "low")) *got = set.ch[ui.ch].low;
+    else if (!strcmp(what, "mid")) *got = set.ch[ui.ch].mid;
+    else if (!strcmp(what, "high")) *got = set.ch[ui.ch].high;
+    else if (!strcmp(what, "out")) *got = set.ch[ui.ch].out;
+    else if (!strcmp(what, "pan")) *got = set.ch[ui.ch].pan;
+    else if (!strcmp(what, "mute")) *got = set.ch[ui.ch].mute;
+    else if (!strcmp(what, "bpm")) *got = nimb_engine_bpm();
+    else if (!strcmp(what, "watchdog")) *got = nimb_engine_watchdog();
+    else if (!strcmp(what, "mem")) *got = nimb_engine_mem_free();
+    else if (!strcmp(what, "dirty")) *got = set_dirty;
+    else if (!strcmp(what, "vel")) *got = ui.vel[ui.last_key < 0 ? 0 : (uint32_t)ui.last_key];
+    else if (!strcmp(what, "prs")) *got = ui.prs[ui.last_key < 0 ? 0 : (uint32_t)ui.last_key];
+    else if (!strncmp(what, "turns", 5)) *got = ui.turns[atoi(what + 5) % NE];
+    else return 0;
+    return 1;
+}
+#endif

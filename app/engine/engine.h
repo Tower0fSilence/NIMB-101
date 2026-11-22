@@ -1,0 +1,46 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * NIMB-101: the no-input feedback engine.
+ *
+ * The graph runs at 16 kHz.  All loop state is quantised to signed 12-bit Q11
+ * with dither and first-order noise shaping, and is resampled to the FM-1's
+ * fixed ~44.1 kHz / Q23 output at the very end.
+ */
+#pragma once
+#include <stdint.h>
+
+#define NIMB_CH        4u
+#define NIMB_SLOTS     4u
+#define NIMB_RATE      16000u
+#define NIMB_Q11_MAX   2047
+#define NIMB_Q11_MIN   (-2048)
+
+/* E1 test effects.  E2 replaces these with the full 68-effect catalogue. */
+enum { NIMB_FX_NONE = 0, NIMB_FX_LP1, NIMB_FX_DLY, NIMB_FX_N };
+
+#define NIMB_SETTINGS_MAGIC 0x4E494D31u   /* "NIM1" */
+
+typedef struct {
+    uint32_t magic;
+    uint16_t bpm;
+    int8_t matrix[NIMB_CH][NIMB_CH];       /* -127..127, from -> to */
+    struct {
+        int8_t  gain, low, mid, high, out, pan;
+        uint8_t mute;
+        uint8_t fxtype[NIMB_SLOTS];
+        int8_t  fxparam[NIMB_SLOTS][4];
+        uint8_t bypass[NIMB_SLOTS];
+    } ch[NIMB_CH];
+} nimb_settings_t;
+
+void nimb_engine_defaults(nimb_settings_t *s);
+int  nimb_engine_valid(const nimb_settings_t *s);
+void nimb_engine_apply(const nimb_settings_t *s);
+void nimb_engine_reset(void);
+void nimb_engine_tap(uint32_t ms);
+void nimb_engine_inject(uint32_t ch, uint32_t vel);
+void nimb_engine_toggle_mute(uint32_t ch);
+void nimb_engine_render(int32_t *lr, uint32_t n, uint32_t master_q12);
+
+uint32_t nimb_engine_bpm(void);
+uint32_t nimb_engine_watchdog(void);       /* non-finite events since boot */
+uint32_t nimb_engine_mem_free(void);       /* free 256-byte pool blocks */

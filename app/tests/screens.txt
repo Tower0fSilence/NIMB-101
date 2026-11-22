@@ -1,0 +1,17 @@
+# Screenshots for the manual (needs a native host build):
+#   build.py nimb-101/app --host
+#   nimb-101/build/host/nimb-101_host nimb-101/tests/screens.txt nimb-101/build/host
+wait 900
+shot screen-ready.png
+key 0 down 110
+wait 120
+press FX
+turn K1 3
+wait 1400
+shot screen-playing.png
+release FX
+key 0 up
+tap SEL
+turn PRESET 1
+wait 30
+shot screen-settings.png

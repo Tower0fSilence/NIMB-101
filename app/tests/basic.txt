@@ -1,0 +1,91 @@
+# NIMB-101 in the host simulator (needs a native host build):
+#   build.py nimb-101/app --host
+#   nimb-101/build/host/nimb-101_host nimb-101/tests/basic.txt nimb-101/build/host
+wait 600
+shot boot.png
+# E1 defaults: four strips, two test inserts, no sound until a key strikes one
+expect bpm 120
+expect ch 0
+expect slot 0
+expect fx 1
+expect bypass 0
+expect mem >1000
+expect watchdog 0
+expect dirty 0
+# key 0 injects channel 1
+key 0 down 100
+wait 50
+expect vel 100
+shot key.png
+key 0 up
+wait 50
+# keys 4..7 toggle the mute of channels 1..4
+key 4 down
+wait 30
+expect mute 1
+key 4 up
+key 4 down
+wait 30
+expect mute 0
+key 4 up
+# K1..K4 edit input gain and the three fixed EQ bands, before the inserts
+turn K1 8
+wait 30
+expect gain 40
+expect dirty 1
+turn K2 -6
+wait 30
+expect low -6
+# SEL / LFO step channels; FX / ENV step effect slots
+tap SEL
+wait 30
+expect ch 1
+expect fx 2
+tap FX
+wait 30
+expect slot 1
+# PRESET picks the effect; EDIT is a true bypass of that one insert
+turn PRESET 1
+wait 30
+expect fx 1
+tap EDIT
+wait 30
+expect bypass 1
+tap EDIT
+wait 30
+expect bypass 0
+# REC taps tempo (fast taps clamp to 240)
+tap REC
+wait 20
+tap REC
+wait 20
+tap REC
+wait 30
+expect bpm >40
+# save, reboot from the simulated flash, and find the board again
+tap SAVE
+wait 30
+expect dirty 0
+expect store_writes 1
+reboot
+wait 600
+expect bpm 240
+expect gain 40
+expect low -6
+expect ch 0
+expect dirty 0
+# the strike rings on: capture it and check the loop is audible and stable
+wav board.wav
+key 0 down 110
+wait 100
+key 0 up
+wait 400
+wavstop
+expect peak_db_min -30
+expect watchdog 0
+# screen reader
+listen
+wait 100
+tap ARP
+wait 30
+said BUTTON ARP

@@ -1,0 +1,18 @@
+# NIMB-101: a no-input mixing board simulator for the M-VAVE FM-1 (fm1-base tools/build.py)
+name = "nimb-101"                # names the build's files: nimb-101.fwsc, nimb-101-X.Y.fwsc
+id_prefix = "FM-1_101"           # package identity: dev FM-1_10100, releases FM-1_101XXYYZZ
+usb_manufacturer = "NIMB"
+usb_product = "NIMB-101 FM-1"
+o2 = ["engine/*.c"]              # DSP units, compiled separately at -O2
+words = "words.tsv"
+ble = false                      # no Bluetooth: no radio, no AC79 SDK needed
+companion = true                 # saved settings as a file for a page (app.h APP_FILE_OBJS)
+# the site (tools/make_site.py, tools/publish_site.sh)
+tagline = "a no-input mixing board for the FM-1"
+repo = "https://github.com/CHANGEME/nimb-101"
+licence = "MPL-2.0"
+credits = "Built on fm1-base and felucca-bsp by Charles Vestal and Leo Kuroshita."
+# firmware.json, for firmware hubs (docs/FIRMWARE-JSON.md)
+author = "NIMB"
+description = "A no-input mixing board: four channels, a feedback matrix, and a chain of effects in every loop. There are no oscillators. The sound is the effects feeding back into themselves, played by gain and routing."
+tags = ["experimental", "synth"]
