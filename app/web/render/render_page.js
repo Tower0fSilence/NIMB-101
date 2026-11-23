@@ -1,6 +1,6 @@
 // NIMB-101 offline WAV renderer page.  The audio comes from app/render/render.c,
 // which calls the same engine.c as the firmware and the browser emulator.
-import createModule from "./render_wasm.js?v=e2rework29";
+import createModule from "./render_wasm.js?v=e2dirt35";
 
 const $ = (id) => document.getElementById(id);
 const PHYSICAL_RATE = 44117;       // device: 750000/17 Hz; WAV headers need an integer

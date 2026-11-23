@@ -357,8 +357,12 @@ static void change_slot(int32_t d)
 
 static void change_fx(int32_t d)
 {
-    int32_t t = (int32_t)set.ch[ui.ch].fxtype[ui.slot];
-    t = (t + d + (int32_t)NIMB_FX_N) % (int32_t)NIMB_FX_N;
+    int32_t i, t = (int32_t)set.ch[ui.ch].fxtype[ui.slot];
+    for (i = 0; i < (int32_t)NIMB_FX_N; i++)
+        if ((int32_t)NIMB_FX_ORDER[i] == t) break;
+    if (i >= (int32_t)NIMB_FX_N) i = 0;
+    i = (i + d + (int32_t)NIMB_FX_N) % (int32_t)NIMB_FX_N;
+    t = (int32_t)NIMB_FX_ORDER[i];
     set.ch[ui.ch].fxtype[ui.slot] = (uint8_t)t;
     nimb_fx_defaults((uint8_t)t, set.ch[ui.ch].fxparam[ui.slot]);
     settings_apply();

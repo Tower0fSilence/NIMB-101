@@ -6,11 +6,12 @@ A no-input mixing board simulator for the M-VAVE FM-1, built on
 Four channels feed a bipolar stereo feedback matrix. Each strip is
 mute/inject → input gain → fixed resonant 3-band EQ → four insert slots →
 output gain → pan → matrix. There are no synth voices: the board sings from
-its own accumulated noise when loop gain passes unity. Keys only strike a
-channel or mute it; everything else is knob-driven.
+its own accumulated noise when loop gain passes unity. Keys strike or mute
+channels and give direct access to channels, insert slots, bypass and the four
+K1–K4 parameter banks; knobs shape everything.
 
 **Status:** the E2 audio core and board UI are implemented and browser-verified.
-The 18 dirt models, the self-contained `PHASE` shifter, and the `LP1` / `DLY1`
+The 22 dirt models, the self-contained `PHASE` shifter, and the `LP1` / `DLY1`
 inserts all self-oscillate with no key press and render distinct spectra with 0
 watchdog events. The remaining catalogue groups (wah/EQ, modulation beyond
 phase, reverb, pitch, utility) arrive in later slices; the UI only cycles
@@ -112,20 +113,31 @@ lengths range from 16 to 1024 samples (1–64 ms), defaulting to 251 / 277 / 307
 
 ## Effects
 
-The 21 implemented insert types are:
+The 25 implemented insert types are:
 
-- **Dirt/preamp (18):** `CLEAN`, `TREBLE`, `SCREAMER`, `KLON`, `RODENT`, `DS1`,
-  `DIST+`, `OD250`, `OCD`, `HM1`, `CHAINSAW`, `METAL`, `BROWN`, `VH4`, `MUFF`,
-  `FACE`, `BENDER`, `SUBFUZZ`. `HM1` and `CHAINSAW` are distinct heavy-metal
-  voicings. Five topologies and per-model coupling/clipping coefficients give
-  each model its own settled pitch and character. `SUBFUZZ` uses a hysteresis
-  zero-crossing divider (÷2) that tracks the loop.
+- **Dirt/preamp (22):** `CLEAN`, `TREBLE`, `SCREAM`, `PONY`, `OD250`, `DIST+`,
+  `DS1`, `OCD`, `RODENT`, `HM1`, `SWEDE`, `METAL`, `BROWN`, `GOLD`, `VH4`,
+  `PUFF`, `OPUFF`, `FF`, `BENDER`, `PERC`, `OCTFUZZ`, `SUBFUZZ`. `HM1` and
+  `SWEDE` are distinct heavy-metal voicings; `PUFF` is the transistor Big Muff
+  and `OPUFF` the three-stage op-amp version. `PERC` is the asymmetric
+  Harmonic Percolator, `OCTFUZZ` the upper-octave Foxx-style fuzz, and `GOLD`
+  the two-LM386 power-amp distortion. Ten dirt topologies (clean boost, treble
+  boost, soft op-amp clip, hard clip, transistor fuzz, op-amp fuzz, percolator,
+  upper-octave fuzz, sub-octave fuzz and power-amp distortion) and per-model
+  coupling / clipping coefficients give each model its own settled pitch and
+  character.
+  `SUBFUZZ` uses a hysteresis zero-crossing divider (÷2) that tracks the loop;
+  `OCTFUZZ` uses rectification to fold energy up an octave instead.
 - **Modulation (1):** `PHASE`, a six-stage all-pass shifter with its LFO
   entirely inside the insert. Params are `RATE`, `DEPTH`, `RES`, `TONE`; the
   sweep uses fastmath `fm_tanf` / `fm_sin_turns`, with no libm dependency.
 - **E1 inserts (2):** `LP1` (one-pole low-pass) and `DLY1` (packed 12-bit
   delay). `DLY1` time maps to 16–1024 samples so the TIME knob moves the comb
   audibly; its memory still packs 12-bit samples first, then sums to mono.
+
+`NIMB_FX_ORDER` is the PRESET-knob family order. Storage IDs are append-only:
+the four new dirt models are IDs 22–25, so existing saved patches and the
+companion golden file are unchanged.
 
 Each effect has its own bypass, four parameters and private per-channel,
 per-slot state. The first-boot patch uses three inserts: `RODENT` on ch1,
@@ -170,11 +182,13 @@ Measured acceptance renders (excitation `none`, no key press):
 
 - Firmware default, 6 s: 264,702 frames, 1,167 free pool blocks, 0 watchdog
   events, peak −1.8 dBFS, RMS −8.5 dBFS, growth 0.2 dB over the last seconds.
-- 21 isolated models, 3 s each: 0 watchdog events; distinct settled peaks from
-  ~1.4 kHz (`CLEAN`, `SUBFUZZ`, `PHASE`) to ~7.8 kHz (`TREBLE`), with `KLON`
-  ~7.3 kHz, `BENDER` ~4.8 kHz, `SCREAMER` ~4.9 kHz, `HM1` ~4.4 kHz, `CHAINSAW`
-  ~5.3 kHz, `OCD` ~2.9 kHz and `BROWN` ~3.4 kHz. `HM1` and `CHAINSAW` remain
-  distinct.
+- 25 isolated models, 3 s each: 0 watchdog events and growth mask 2 (singing)
+  for every model. The original 21 keep their distinct settled peaks, with
+  `HM1` and `SWEDE` still separate. The four added dirt models measure:
+  `GOLD` ~0.63 kHz spectral centroid (0.47 kHz dominant), `PERC` ~1.49 kHz,
+  `OPUFF` ~1.97 kHz, and `OCTFUZZ` ~2.81 kHz with its rectified upper octave.
+  `DLY1` reserves its delay block in the same matrix; every other slot leaves
+  1,215 free pool blocks.
 - Loop lengths 247–257 samples on an isolated clean strip: peak glides from
   1448.7 to 1411.0 Hz in ~5.4 Hz steps, 0 watchdog.
 - `RODENT` DRIVE −60→120: third harmonic rises from about −37 dB to −9 dB
@@ -219,7 +233,7 @@ measures the offline renders.
 ## Next work
 
 1. Add later effect groups in slices: wah/envelope/EQ, more modulation, delay,
-   reverb, pitch/ring and dynamics/utility. Keep `HM1` and `CHAINSAW` distinct,
+   reverb, pitch/ring and dynamics/utility. Keep `HM1` and `SWEDE` distinct,
    keep Glitch separate, and expose only implemented IDs.
 2. Fill in release metadata, wire up GitHub Actions, tag a version and verify
    on real FM-1 hardware.

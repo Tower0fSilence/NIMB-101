@@ -148,6 +148,30 @@ turn PRESET 1
 wait 30
 expect fx 1
 expect p0 48
+# PRESET walks the family order, not the append-only storage IDs
+turn PRESET 13
+wait 30
+expect fx 25
+turn PRESET 2
+wait 30
+expect fx 15
+turn PRESET 1
+wait 30
+expect fx 23
+turn PRESET 1
+wait 30
+expect fx 16
+turn PRESET 2
+wait 30
+expect fx 22
+turn PRESET 1
+wait 30
+expect fx 24
+# return to CLEAN so the later parameter-edit checks keep their known defaults
+turn PRESET 6
+wait 30
+expect fx 1
+expect p0 48
 tap EDIT
 wait 30
 expect bypass 1

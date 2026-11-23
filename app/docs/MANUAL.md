@@ -92,23 +92,35 @@ noise process.
 
 ## Effects
 
-There are 21 implemented insert types. Each has its own bypass, four parameters
+There are 25 implemented insert types. Each has its own bypass, four parameters
 and private per-channel, per-slot state, so the same model can run four times
 with different settings.
 
-- **Dirt / preamp (18):** `CLEAN`, `TREBLE`, `SCREAMER`, `KLON`, `RODENT`,
-  `DS1`, `DIST+`, `OD250`, `OCD`, `HM1`, `CHAINSAW`, `METAL`, `BROWN`, `VH4`,
-  `MUFF`, `FACE`, `BENDER`, `SUBFUZZ`. They use five topologies (clean/treble
-  boost, soft op-amp clip, hard clip, multi-stage fuzz, sub-octave fuzz) with
-  per-model coupling, clipping and tone coefficients. `HM1` and `CHAINSAW` are
-  deliberately different heavy-metal voicings. `SUBFUZZ` uses a hysteresis
-  zero-crossing divider (÷2) that tracks the loop.
+- **Dirt / preamp (22):** `CLEAN`, `TREBLE`, `SCREAM`, `PONY`, `OD250`, `DIST+`,
+  `DS1`, `OCD`, `RODENT`, `HM1`, `SWEDE`, `METAL`, `BROWN`, `GOLD`, `VH4`,
+  `PUFF`, `OPUFF`, `FF`, `BENDER`, `PERC`, `OCTFUZZ`, `SUBFUZZ`. They use ten
+  topologies (clean boost, treble boost, soft op-amp clip, hard clip, transistor
+  fuzz, op-amp fuzz, percolator, upper-octave fuzz, sub-octave fuzz and
+  power-amp distortion) with per-model coupling, clipping and tone coefficients.
+  `HM1` and
+  `SWEDE` are deliberately different heavy-metal voicings. `PUFF` is the
+  transistor Big Muff and `OPUFF` the three-stage op-amp version. `PERC` uses
+  asymmetric two-transistor clipping, `OCTFUZZ` folds energy up an octave by
+  rectification, and `GOLD` stacks two LM386-style power-amp stages with no
+  clipping diodes. `SUBFUZZ` uses a hysteresis zero-crossing divider (÷2) that
+  tracks the loop. The PRESET knob follows `NIMB_FX_ORDER`; storage IDs are
+  append-only, so saved patches keep their effect identity.
 - **Modulation (1):** `PHASE`, a six-stage all-pass shifter whose LFO lives
   entirely inside the insert. Parameters are `RATE`, `DEPTH`, `RES` and `TONE`;
   the sweep uses fastmath `fm_tanf` / `fm_sin_turns` and needs no libm.
 - **E1 inserts (2):** `LP1` (one-pole low-pass) and `DLY1` (packed 12-bit
   delay). `DLY1` TIME spans 16–1024 samples; its memory packs 12-bit samples
   before summing to mono.
+
+The four newest dirt pedals use `FUZZ` / `TONE` / `LEVEL` / `PERC` on `PERC`,
+`SUSTAIN` / `TONE` / `LEVEL` / `CONTOUR` on `OPUFF`, `FUZZ` / `TONE` / `LEVEL` /
+`OCT` on `OCTFUZZ`, and `DRIVE` / `TONE` / `LEVEL` / `SAG` on `GOLD`. Long-press
+EDIT and turn K1–K4 to reach them; a short EDIT press bypasses the insert.
 
 The first-boot patch uses three inserts: `RODENT` on channel 1, `DLY1` on
 channel 2 and `SUBFUZZ` on channel 3; channel 4 is empty.

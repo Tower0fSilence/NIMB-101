@@ -14,20 +14,37 @@
 #define NIMB_Q11_MAX   2047
 #define NIMB_Q11_MIN   (-2048)
 
-/* E2 catalogue, first slice: the eighteen drive, fuzz and preamp models.
- * The other groups (wah/EQ, modulation, delay, reverb, pitch, utility) are
- * added here as they land, so the UI never cycles a silent placeholder. */
+/* E2 catalogue: 22 drive, fuzz and preamp models.  IDs are explicit so a new
+ * model can be appended without moving any saved patch.  The UI order is
+ * separate (NIMB_FX_ORDER) and places each model with its pedal family. */
 enum {
-    NIMB_FX_NONE = 0,
-    /* drive, fuzz and preamp: 18 */
-    NIMB_FX_CLEAN, NIMB_FX_TREBLE, NIMB_FX_SCREAMER, NIMB_FX_KLON,
-    NIMB_FX_RODENT, NIMB_FX_DS1, NIMB_FX_DISTP, NIMB_FX_OD250, NIMB_FX_OCD,
-    NIMB_FX_HM1, NIMB_FX_CHAINSAW, NIMB_FX_METAL, NIMB_FX_BROWN, NIMB_FX_VH4,
-    NIMB_FX_MUFF, NIMB_FX_FACE, NIMB_FX_BENDER, NIMB_FX_SUBFUZZ,
-    /* modulation: a self-contained all-pass phase shifter */
-    NIMB_FX_PHASE,
-    /* the E1 insert types, kept until the filter and delay groups land */
-    NIMB_FX_LP1, NIMB_FX_DLY,
+    NIMB_FX_NONE       =  0,
+    NIMB_FX_CLEAN      =  1,
+    NIMB_FX_TREBLE     =  2,
+    NIMB_FX_SCREAM     =  3,   /* TS808 / TS9 */
+    NIMB_FX_PONY       =  4,   /* Klon Centaur */
+    NIMB_FX_RODENT     =  5,
+    NIMB_FX_DS1        =  6,
+    NIMB_FX_DISTP      =  7,
+    NIMB_FX_OD250      =  8,
+    NIMB_FX_OCD        =  9,
+    NIMB_FX_HM1        = 10,
+    NIMB_FX_SWEDE      = 11,   /* dimed / stacked HM-2 */
+    NIMB_FX_METAL      = 12,
+    NIMB_FX_BROWN      = 13,
+    NIMB_FX_VH4        = 14,
+    NIMB_FX_PUFF       = 15,   /* transistor Big Muff */
+    NIMB_FX_FF         = 16,   /* Fuzz Face */
+    NIMB_FX_BENDER     = 17,
+    NIMB_FX_SUBFUZZ    = 18,
+    NIMB_FX_PHASE      = 19,   /* modulation: internal all-pass LFO */
+    NIMB_FX_LP1        = 20,   /* E1 utility insert */
+    NIMB_FX_DLY        = 21,   /* E1 packed 12-bit delay */
+    /* Appended later: stored IDs stay fixed while the UI order changes. */
+    NIMB_FX_PERC       = 22,   /* Harmonic Percolator */
+    NIMB_FX_OPUFF      = 23,   /* op-amp Big Muff */
+    NIMB_FX_OCTFUZZ    = 24,   /* upper-octave fuzz */
+    NIMB_FX_GOLD       = 25,   /* Acapulco Gold */
     NIMB_FX_N
 };
 
@@ -82,6 +99,8 @@ uint32_t nimb_engine_growth(uint32_t ch);         /* 0 hiss, 1 edge, 2 singing *
 void nimb_engine_debug(float *out);                /* measurement hook, 12 floats */
 
 /* the effect catalogue, for the UI */
+extern const uint8_t NIMB_FX_ORDER[NIMB_FX_N];
+uint8_t nimb_fx_is_drive(uint8_t type);
 const char *nimb_fx_name(uint8_t type);
 const char *nimb_fx_param_name(uint8_t type, uint32_t i);   /* "" when unused */
 void nimb_fx_defaults(uint8_t type, int8_t p[4]);

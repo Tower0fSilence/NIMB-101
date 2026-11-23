@@ -30,21 +30,25 @@ BUTTON	button
 NONE	no effect
 CLEAN	clean boost
 TREBLE	treble boost
-SCREAMER	screamer
-KLON	klon
+SCREAM	tube screamer overdrive
+PONY	transparent klon-style overdrive
 RODENT	rodent
 DS1	dee ess one
 DIST+	distortion plus
 OD250	oh dee two fifty
 OCD	oh see dee
 HM1	aitch em one
-CHAINSAW	chainsaw
-METAL	metal
+SWEDE	dimed hm two chainsaw
+METAL	metal zone
 BROWN	brown
 VH4	vee aitch four
-MUFF	muff
-FACE	fuzz face
+GOLD	acapulco gold power amp distortion
+PUFF	transistor big muff
+OPUFF	op amp big muff
+FF	fuzz face
 BENDER	tone bender
+PERC	harmonic percolator
+OCTFUZZ	upper octave fuzz
 SUBFUZZ	sub octave fuzz
 LP1	one-pole low-pass filter
 DLY1	packed twelve-bit delay
@@ -62,6 +66,10 @@ MID	mid
 BIAS	bias
 BODY	body
 SUB	sub octave
+SAG	power amp sag
+CONTOUR	op amp muff contour
+PERC	percolator bias
+OCT	upper octave blend
 FILTER	filter
 CUT	cutoff
 RATE	sweep rate

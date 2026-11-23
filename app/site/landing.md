@@ -7,10 +7,12 @@ noise when loop gain passes unity. Keys strike or mute channels and give direct
 access to channels, insert slots, bypass and parameter banks; gain, EQ, routing,
 loop length and pedal controls shape the sound.
 
-The board includes 18 dirt/preamp models, a self-contained six-stage `PHASE`
-shifter, and the `LP1` / `DLY1` E1 inserts. Each insert has its own bypass, four
-parameters and private state. The LOOP page tunes the four feedback lengths;
-the DRIFT page controls hum, per-unit hiss and 4× oversampled clippers.
+The board includes 22 dirt/preamp models — overdrives, distortions, preamps,
+fuzzes, an upper-octave fuzz and a power-amp distortion — a self-contained
+six-stage `PHASE` shifter, and the `LP1` / `DLY1` E1 inserts. Each insert has its
+own bypass, four parameters and private state. The LOOP page tunes the four
+feedback lengths; the DRIFT page controls hum, per-unit hiss and 4× oversampled
+clippers.
 
 This is version {{VERSION}}. You install it at your own risk, and the installer
 can put M-VAVE's own firmware back.

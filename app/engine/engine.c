@@ -135,6 +135,7 @@ typedef struct {
     float ph_z[NIMB_PHASE_STAGES];  /* all-pass states */
     float ph_phase;                 /* internal LFO phase, turns */
     uint8_t ph_ctrl;                /* coefficient-update divider */
+    float oct_dc, oct_hp, oct_bp;   /* upper-octave rectifier tracking */
 } nimb_dirt_state_t;
 
 static nimb_dirt_cfg_t   dcfg[NIMB_CH][NIMB_SLOTS];
@@ -508,7 +509,7 @@ static void bq_highshelf(nimb_bq *b, float fc, float db)
 /* -------------------------------------------------------------- catalogue --- */
 
 enum { TOPO_NONE, TOPO_CLEAN, TOPO_TREBLE, TOPO_SOFT, TOPO_HARD, TOPO_FUZZ, TOPO_SUB,
-       TOPO_LP, TOPO_DLY, TOPO_PHASE };
+       TOPO_LP, TOPO_DLY, TOPO_PHASE, TOPO_PERC, TOPO_FUZZOP, TOPO_OCTFUZZ, TOPO_GOLD };
 
 typedef struct {
     const char *name;
@@ -533,10 +534,10 @@ static const nimb_fx_info_t FX_INFO[NIMB_FX_N] = {
         .pd = {40, 30, 0, 0}, .topo = TOPO_TREBLE, .gain = 1.5f, .hp = 1400.0f,
         .lp = 9000.0f, .limit = 1.0f },
 
-    [NIMB_FX_SCREAMER] = { .name = "SCREAMER", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
+    [NIMB_FX_SCREAM] = { .name = "SCREAM", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
         .pd = {72, 0, -6, 0}, .topo = TOPO_SOFT, .gain = 2.2f, .hp = 720.0f,
         .lp = 4500.0f, .limit = 1.0f, .mid = 6.0f, .bias = 0.10f },
-    [NIMB_FX_KLON] = { .name = "KLON", .pn = {"GAIN", "TONE", "LEVEL", "BITE"},
+    [NIMB_FX_PONY] = { .name = "PONY", .pn = {"GAIN", "TONE", "LEVEL", "BITE"},
         .pd = {60, 0, 0, 0}, .topo = TOPO_SOFT, .gain = 1.8f, .hp = 400.0f,
         .lp = 7000.0f, .limit = 1.0f, .mid = 3.0f, .bias = 0.05f },
     [NIMB_FX_OCD] = { .name = "OCD", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
@@ -558,7 +559,7 @@ static const nimb_fx_info_t FX_INFO[NIMB_FX_N] = {
     [NIMB_FX_HM1] = { .name = "HM1", .pn = {"DIST", "TONE", "LEVEL", "MID"},
         .pd = {80, 10, -10, 30}, .topo = TOPO_HARD, .gain = 4.2f, .hp = 200.0f,
         .lp = 3800.0f, .limit = 0.85f, .mid = 8.0f },
-    [NIMB_FX_CHAINSAW] = { .name = "CHAINSAW", .pn = {"DIST", "TONE", "LEVEL", "MID"},
+    [NIMB_FX_SWEDE] = { .name = "SWEDE", .pn = {"DIST", "TONE", "LEVEL", "MID"},
         .pd = {86, 20, -12, 40}, .topo = TOPO_HARD, .gain = 5.0f, .hp = 250.0f,
         .lp = 3400.0f, .limit = 0.80f, .mid = 10.0f },
     [NIMB_FX_METAL] = { .name = "METAL", .pn = {"DIST", "TONE", "LEVEL", "MID"},
@@ -570,16 +571,28 @@ static const nimb_fx_info_t FX_INFO[NIMB_FX_N] = {
     [NIMB_FX_VH4] = { .name = "VH4", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
         .pd = {74, 0, -10, 16}, .topo = TOPO_HARD, .gain = 4.4f, .hp = 140.0f,
         .lp = 4000.0f, .limit = 0.90f, .mid = 2.0f },
+    [NIMB_FX_GOLD] = { .name = "GOLD", .pn = {"DRIVE", "TONE", "LEVEL", "SAG"},
+        .pd = {72, 0, -8, 40}, .topo = TOPO_GOLD, .gain = 5.5f, .hp = 90.0f,
+        .lp = 4200.0f, .limit = 0.70f, .mid = 3.0f },
 
-    [NIMB_FX_MUFF] = { .name = "MUFF", .pn = {"SUSTAIN", "TONE", "LEVEL", "BIAS"},
+    [NIMB_FX_PUFF] = { .name = "PUFF", .pn = {"SUSTAIN", "TONE", "LEVEL", "BIAS"},
         .pd = {76, 0, -8, 30}, .topo = TOPO_FUZZ, .gain = 3.0f, .hp = 60.0f,
         .lp = 3000.0f, .limit = 1.0f, .bias = 0.05f },
-    [NIMB_FX_FACE] = { .name = "FACE", .pn = {"FUZZ", "TONE", "LEVEL", "BIAS"},
+    [NIMB_FX_OPUFF] = { .name = "OPUFF", .pn = {"SUSTAIN", "TONE", "LEVEL", "CONTOUR"},
+        .pd = {74, -100, -8, 50}, .topo = TOPO_FUZZOP, .gain = 2.8f, .hp = 55.0f,
+        .lp = 1200.0f, .limit = 1.0f, .bias = 0.05f, .mid = -2.0f },
+    [NIMB_FX_FF] = { .name = "FF", .pn = {"FUZZ", "TONE", "LEVEL", "BIAS"},
         .pd = {70, 0, -10, 40}, .topo = TOPO_FUZZ, .gain = 3.6f, .hp = 40.0f,
         .lp = 2500.0f, .limit = 1.0f, .mid = 2.0f, .bias = 0.15f },
     [NIMB_FX_BENDER] = { .name = "BENDER", .pn = {"FUZZ", "TONE", "LEVEL", "BIAS"},
         .pd = {74, 0, -10, 30}, .topo = TOPO_FUZZ, .gain = 4.0f, .hp = 100.0f,
         .lp = 2800.0f, .limit = 1.0f, .mid = 4.0f, .bias = 0.10f },
+    [NIMB_FX_PERC] = { .name = "PERC", .pn = {"FUZZ", "TONE", "LEVEL", "PERC"},
+        .pd = {74, 100, -8, 45}, .topo = TOPO_PERC, .gain = 3.4f, .hp = 60.0f,
+        .lp = 9000.0f, .limit = 1.0f, .mid = 12.0f, .bias = 0.18f },
+    [NIMB_FX_OCTFUZZ] = { .name = "OCTFUZZ", .pn = {"FUZZ", "TONE", "LEVEL", "OCT"},
+        .pd = {72, 0, -8, 55}, .topo = TOPO_OCTFUZZ, .gain = 3.4f, .hp = 50.0f,
+        .lp = 2600.0f, .limit = 1.0f, .mid = 2.0f, .bias = 0.15f },
     [NIMB_FX_SUBFUZZ] = { .name = "SUBFUZZ", .pn = {"FUZZ", "TONE", "LEVEL", "SUB"},
         .pd = {80, 0, -8, 60}, .topo = TOPO_SUB, .gain = 3.2f, .hp = 70.0f,
         .lp = 2600.0f, .limit = 1.0f, .bias = 0.02f },
@@ -599,27 +612,47 @@ static const nimb_fx_info_t FX_INFO[NIMB_FX_N] = {
 static const float MODEL_PHASE[NIMB_FX_N][2] = {
     [NIMB_FX_CLEAN]    = {  0.00f,  0.00f },
     [NIMB_FX_TREBLE]   = { -0.55f, -0.30f },
-    [NIMB_FX_SCREAMER] = {  0.75f,  0.38f },
-    [NIMB_FX_KLON]     = { -0.75f, -0.38f },
+    [NIMB_FX_SCREAM]   = {  0.75f,  0.38f },
+    [NIMB_FX_PONY]     = { -0.75f, -0.38f },
     [NIMB_FX_OCD]      = {  0.70f,  0.35f },
     [NIMB_FX_OD250]    = { -0.45f, -0.20f },
     [NIMB_FX_DISTP]    = { -0.25f, -0.12f },
     [NIMB_FX_RODENT]   = {  0.00f,  0.00f },
     [NIMB_FX_DS1]      = {  0.25f,  0.12f },
     [NIMB_FX_HM1]      = {  0.85f,  0.45f },
-    [NIMB_FX_CHAINSAW] = {  0.90f,  0.50f },
+    [NIMB_FX_SWEDE]    = {  0.90f,  0.50f },
     [NIMB_FX_METAL]    = {  0.00f,  0.00f },
     [NIMB_FX_BROWN]    = {  0.60f,  0.30f },
     [NIMB_FX_VH4]      = {  0.50f,  0.25f },
-    [NIMB_FX_MUFF]     = { -0.50f, -0.25f },
-    [NIMB_FX_FACE]     = { -0.65f, -0.35f },
+    [NIMB_FX_GOLD]     = {  0.55f,  0.28f },
+    [NIMB_FX_PUFF]     = { -0.50f, -0.25f },
+    [NIMB_FX_OPUFF]    = { -0.90f, -0.50f },
+    [NIMB_FX_FF]       = { -0.65f, -0.35f },
     [NIMB_FX_BENDER]   = { -0.80f, -0.45f },
+    [NIMB_FX_PERC]     = {  0.90f,  0.50f },
+    [NIMB_FX_OCTFUZZ]  = { -0.60f, -0.30f },
     [NIMB_FX_SUBFUZZ]  = {  0.00f,  0.00f },
 };
 
 static const nimb_fx_info_t *info_of(uint8_t type)
 {
     return type < NIMB_FX_N ? &FX_INFO[type] : &FX_INFO[NIMB_FX_NONE];
+}
+
+/* Storage IDs are append-only; this is the order the PRESET knob walks. */
+const uint8_t NIMB_FX_ORDER[NIMB_FX_N] = {
+    NIMB_FX_NONE, NIMB_FX_CLEAN, NIMB_FX_TREBLE, NIMB_FX_SCREAM, NIMB_FX_PONY,
+    NIMB_FX_OD250, NIMB_FX_DISTP, NIMB_FX_DS1, NIMB_FX_OCD, NIMB_FX_RODENT,
+    NIMB_FX_HM1, NIMB_FX_SWEDE, NIMB_FX_METAL, NIMB_FX_BROWN, NIMB_FX_GOLD,
+    NIMB_FX_VH4, NIMB_FX_PUFF, NIMB_FX_OPUFF, NIMB_FX_FF, NIMB_FX_BENDER,
+    NIMB_FX_PERC, NIMB_FX_OCTFUZZ, NIMB_FX_SUBFUZZ, NIMB_FX_PHASE,
+    NIMB_FX_LP1, NIMB_FX_DLY
+};
+
+uint8_t nimb_fx_is_drive(uint8_t type)
+{
+    return (type >= NIMB_FX_CLEAN && type < NIMB_FX_LP1) ||
+           (type >= NIMB_FX_PERC && type <= NIMB_FX_GOLD);
 }
 
 const char *nimb_fx_name(uint8_t type) { return info_of(type)->name; }
@@ -775,8 +808,15 @@ static void dirt_config(uint32_t c, uint32_t s, uint8_t type, const int8_t p[4])
     if (g->ap_a[1] > 0.92f) g->ap_a[1] = 0.92f;
     else if (g->ap_a[1] < -0.92f) g->ap_a[1] = -0.92f;
     g->mix = u1;
-    if (f->topo == TOPO_FUZZ) g->bias += (u3 - 0.5f) * 0.40f;
-    if (f->topo == TOPO_SUB)  g->mix = u3;
+    if (f->topo == TOPO_FUZZ)     g->bias += (u3 - 0.5f) * 0.40f;
+    if (f->topo == TOPO_PERC)     g->bias += (u3 - 0.5f) * 0.50f;
+    if (f->topo == TOPO_FUZZOP)   g->bias += (u3 - 0.5f) * 0.20f;
+    if (f->topo == TOPO_OCTFUZZ) {
+        g->bias += (u3 - 0.5f) * 0.20f;
+        g->mix = u3;                            /* octave blend */
+    }
+    if (f->topo == TOPO_SUB)      g->mix = u3;
+    if (f->topo == TOPO_GOLD)     g->mix = u3;   /* power-amp sag */
 
     switch (f->topo) {
     case TOPO_CLEAN:
@@ -788,6 +828,18 @@ static void dirt_config(uint32_t c, uint32_t s, uint8_t type, const int8_t p[4])
         break;
     case TOPO_HARD:
         bq_peak_calc(&dirt_eq[c][s], 800.0f, f->mid + (u3 - 0.5f) * 18.0f);
+        break;
+    case TOPO_PERC:
+        bq_peak_calc(&dirt_eq[c][s], 3000.0f, f->mid + (u3 - 0.5f) * 10.0f);
+        break;
+    case TOPO_FUZZOP:
+        bq_lowshelf_calc(&dirt_eq[c][s], 120.0f, (u3 - 0.5f) * 16.0f);
+        break;
+    case TOPO_OCTFUZZ:
+        bq_peak_calc(&dirt_eq[c][s], 1800.0f, f->mid + (u1 - 0.5f) * 12.0f);
+        break;
+    case TOPO_GOLD:
+        bq_lowshelf_calc(&dirt_eq[c][s], 180.0f, f->mid + (u3 - 0.5f) * 8.0f);
         break;
     default:
         bq_flat(&dirt_eq[c][s]);
@@ -866,6 +918,9 @@ static float unit_noise(uint32_t c, uint32_t s, uint8_t type)
     switch (f->topo) {
     case TOPO_FUZZ:
     case TOPO_SUB:
+    case TOPO_PERC:
+    case TOPO_FUZZOP:
+    case TOPO_OCTFUZZ:
         d->nz_brown = 0.995f * d->nz_brown + 0.035f * white;
         v = 3.0f * d->nz_brown;
         scale = 1.2f;
@@ -909,6 +964,27 @@ static float clip_stage(float s, const nimb_dirt_cfg_t *g)
         return softclip(s * 2.0f);
     case TOPO_SUB:
         return softclip(s + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
+    case TOPO_PERC:
+        /* PNP Ge into NPN Si: two cascaded, deliberately lopsided stages.
+         * The square term is the even-order "percolator" intermodulation. */
+        s = softclip(s + g->bias * 1700.0f) - softclip(g->bias * 1700.0f);
+        s = s * 1.7f + 0.22f * s * s / 2048.0f;
+        return softclip(s);
+    case TOPO_FUZZOP:
+        /* Three op-amp gain stages instead of the PUFF's four transistor
+         * blocks: smoother, flatter clipping and longer compressed sustain. */
+        s = softclip(s + g->bias * 1200.0f) - softclip(g->bias * 1200.0f);
+        s = softclip(s * 1.65f);
+        return softclip(s * 1.45f);
+    case TOPO_OCTFUZZ:
+        s = softclip(s + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
+        return softclip(s * 2.0f);
+    case TOPO_GOLD:
+        /* Two cascaded LM386-style power-amp stages, no clipping diodes:
+         * stage one runs hot, stage two adds the final rail compression. */
+        s = softclip(s * 2.2f);
+        s = softclip(s * 1.7f + g->bias * 80.0f) - softclip(g->bias * 80.0f);
+        return s * 0.90f;
     default:
         return softclip(s);
     }
@@ -999,11 +1075,62 @@ static float dirt_process(uint32_t c, uint32_t s, float x)
             }
         }
         break;
+    case TOPO_PERC:
+        y = clip_run(x * g->drive, g, d);
+        y = op1(&d->lp, g->lp_a, y);
+        {
+            float lo = op1(&d->tone, g->tone_a, y);
+            y = y * (0.45f + 0.55f * g->mix) + lo * (0.55f - 0.55f * g->mix);
+        }
+        break;
+    case TOPO_FUZZOP:
+        y = clip_run(x * g->drive, g, d);
+        y = op1(&d->lp, g->lp_a, y);
+        {
+            float hi = y - op1(&d->hp, g->hp_a, y);
+            y = op1(&d->tone, g->tone_a, y);
+            y = y * (1.0f - 0.35f * g->mix) + hi * (0.35f * g->mix);
+        }
+        break;
+    case TOPO_OCTFUZZ:
+        y = clip_run(x * g->drive, g, d);
+        y = op1(&d->lp, g->lp_a, y);
+        {
+            /* Full-wave rectification folds energy up an octave.  Remove the
+             * rectifier's DC and band-limit the doubled component before
+             * blending it with the fuzz core. */
+            float a = y > 0.0f ? y : -y;
+            float oct;
+            d->oct_dc += 0.002f * (a - d->oct_dc);
+            oct = a - d->oct_dc;
+            oct = op1(&d->oct_hp, 0.35f, oct);
+            oct = op1(&d->oct_bp, g->tone_a, oct);
+            y = y * (1.0f - 0.80f * g->mix) + oct * (1.6f * 0.80f * g->mix);
+        }
+        break;
+    case TOPO_GOLD:
+        y = clip_run(x * g->drive, g, d);
+        y = op1(&d->lp, g->lp_a, y);
+        {
+            float a = y > 0.0f ? y : -y;
+            float k = a > d->env ? 0.02f : 0.0005f;
+            d->env += k * (a - d->env);
+            y *= 1.0f - 0.35f * g->mix * (d->env / (400.0f + d->env));
+        }
+        y = op1(&d->tone, g->tone_a, y);
+        break;
     default:
         return x;
     }
     y = ap1_colour(&d->ph_z[0], g->ap_a[0], y);
     y = ap1_colour(&d->ph_z[1], g->ap_a[1], y);
+    /* The two transistor fuzz families have opposite output coupling polarity:
+     * the Ge/Ge percolator pushes a leading tooth, the op-amp Muff a lagging
+     * one.  That extra all-pass is part of the pedal, not a separate LFO. */
+    if (g->topo == TOPO_PERC)
+        y = ap1_colour(&d->ph_z[2], 0.85f, y);
+    else if (g->topo == TOPO_FUZZOP)
+        y = ap1_colour(&d->ph_z[2], -0.85f, y);
     y = bq_run(&dirt_eq[c][s], y);
     return y * g->level;
 }
@@ -1095,7 +1222,7 @@ static float insert_small_gain(uint32_t c, const nimb_settings_t *s)
         uint8_t type = s->ch[c].fxtype[sidx];
         float v;
         if (s->ch[c].bypass[sidx] || type == NIMB_FX_NONE) continue;
-        if (type >= NIMB_FX_CLEAN && type < NIMB_FX_LP1) {
+        if (nimb_fx_is_drive(type)) {
             v = fm_fabsf(dcfg[c][sidx].drive);
             if (v < 0.01f) v = 0.01f;
             else if (v > 8.0f) v = 8.0f;
@@ -1120,21 +1247,25 @@ static float insert_small_gain(uint32_t c, const nimb_settings_t *s)
 static const float MODEL_BOOST[NIMB_FX_N] = {
     [NIMB_FX_CLEAN]    =    0.0f,
     [NIMB_FX_TREBLE]   =  500.0f,
-    [NIMB_FX_SCREAMER] = 1250.0f,
-    [NIMB_FX_KLON]     =  800.0f,
+    [NIMB_FX_SCREAM]   = 1250.0f,
+    [NIMB_FX_PONY]     =  800.0f,
     [NIMB_FX_RODENT]   = 1000.0f,
     [NIMB_FX_DS1]      = 1000.0f,
     [NIMB_FX_DISTP]    = 1000.0f,
     [NIMB_FX_OD250]    = 1000.0f,
     [NIMB_FX_OCD]      = 1000.0f,
     [NIMB_FX_HM1]      = 1000.0f,
-    [NIMB_FX_CHAINSAW] =    0.0f,
+    [NIMB_FX_SWEDE]    =    0.0f,
     [NIMB_FX_METAL]    = 1500.0f,
     [NIMB_FX_BROWN]    = 1000.0f,
     [NIMB_FX_VH4]      = 1000.0f,
-    [NIMB_FX_MUFF]     =    0.0f,
-    [NIMB_FX_FACE]     =    0.0f,
+    [NIMB_FX_GOLD]     = 1000.0f,
+    [NIMB_FX_PUFF]     =    0.0f,
+    [NIMB_FX_OPUFF]    =    0.0f,
+    [NIMB_FX_FF]       =    0.0f,
     [NIMB_FX_BENDER]   =    0.0f,
+    [NIMB_FX_PERC]     =    0.0f,
+    [NIMB_FX_OCTFUZZ]  = 1000.0f,
     [NIMB_FX_SUBFUZZ]  = 1500.0f,
     [NIMB_FX_LP1]      =    0.0f,
     [NIMB_FX_DLY]      = 1000.0f,
@@ -1191,7 +1322,7 @@ void nimb_engine_apply(const nimb_settings_t *s)
                 fx[c][sidx].len = 0;
                 fx[c][sidx].w = 0;
             }
-            if (want >= NIMB_FX_CLEAN && want < NIMB_FX_LP1)
+            if (nimb_fx_is_drive(want))
                 dirt_config(c, sidx, want, s->ch[c].fxparam[sidx]);
             if (want == NIMB_FX_PHASE)
                 phase_config(c, sidx, s->ch[c].fxparam[sidx]);
@@ -1207,6 +1338,7 @@ void nimb_engine_apply(const nimb_settings_t *s)
                 memset(dst[c][sidx].ph_z, 0, sizeof dst[c][sidx].ph_z);
                 dst[c][sidx].ph_phase = 0.0f;
                 dst[c][sidx].ph_ctrl = 0;
+                dst[c][sidx].oct_dc = dst[c][sidx].oct_hp = dst[c][sidx].oct_bp = 0.0f;
                 dirt_eq[c][sidx].z1 = dirt_eq[c][sidx].z2 = 0.0f;
             }
         }
@@ -1479,7 +1611,7 @@ static void internal_tick(void)
                     x = delay_process(&fx[c][sidx], x);
                 } else if (type == NIMB_FX_PHASE) {
                     x = phase_process(c, sidx, x);
-                } else if (type < NIMB_FX_LP1) {
+                } else if (nimb_fx_is_drive(type)) {
                     x = dirt_process(c, sidx, x);
                 }
                 x += unit_noise(c, sidx, type); /* accumulated, unit by unit */
