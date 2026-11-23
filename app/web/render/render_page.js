@@ -14,7 +14,9 @@ function applyPatch(name)
   const clear = () => {
     for (let c = 0; c < 4; c++) for (let s = 0; s < 4; s++) api.fx(c, s, 0, 0, 0, 0, 0, 0);
   };
-  if (name === "none") {
+  if (name === "default") {
+    api.init();                 // restore the firmware's own insert chain
+  } else if (name === "none") {
     clear();
   } else if (name === "delay") {
     clear();
@@ -57,6 +59,7 @@ async function render()
   const master = Math.max(0, Math.min(4096, Number($("master").value) || 4096));
   const strikeMs = Math.max(10, Number($("strike").value) || 500);
   const velocity = Math.max(1, Math.min(127, Number($("vel").value) || 100));
+  const excitation = $("excitation").value;
   const frames = Math.round(seconds * PHYSICAL_RATE);
   const strikeFrames = Math.max(1, Math.round(PHYSICAL_RATE * strikeMs / 1000));
   const buffer = new ArrayBuffer(44 + frames * 4);
@@ -65,12 +68,28 @@ async function render()
   const blockSize = api.block();
   const srcPtr = api.buffer() >> 2;
   let frame = 0, channel = 0, peak = 0, sumSq = 0, samples = 0;
+  let winSq = 0, winN = 0;
+  const winRms = [];
+  let hpPrevX = 0, hpPrevY = 0, hpSq = 0, monoSq = 0;
+  const hpA = 1 / (1 + 2 * Math.PI * 6000 / PHYSICAL_RATE);
 
   applyPatch($("patch").value);
+  if ($("loop_override").checked) {
+    const v = (id) => Math.max(-127, Math.min(127, Number($(id).value) || 0));
+    api.loop(v("loop_gain"), v("loop_low"), v("loop_mid"), v("loop_high"),
+             v("loop_self"), v("loop_cross"), v("loop_out"));
+  }
+  // Optional measurement hook: [[low, mid, high], ...] applied after the loop.
+  if (Array.isArray(window.nimbRenderEq)) {
+    window.nimbRenderEq.forEach((e, c) => { if (e) api.eq(c, e[0], e[1], e[2]); });
+  }
+  if (typeof window.nimbRenderSetup === "function") window.nimbRenderSetup(api);
   setStatus("Rendering " + seconds.toFixed(1) + " s...");
 
   while (frame < frames) {
-    if (frame % strikeFrames === 0) {
+    if (excitation === "single" && frame === 0) {
+      api.inject(0, velocity);
+    } else if (excitation === "periodic" && frame % strikeFrames === 0) {
       api.inject(channel & 3, velocity);
       channel++;
     }
@@ -78,19 +97,38 @@ async function render()
     api.render(n, master);
     const src = Module.HEAP32.subarray(srcPtr, srcPtr + n * 2);
     let off = 44 + frame * 4;
-    for (let i = 0; i < src.length; i++) {
-      const q = Math.max(-1, Math.min(1, src[i] / 8388608));
-      view.setInt16(off, q < 0 ? q * 32768 : q * 32767, true);
-      off += 2;
-      const a = Math.abs(q);
+    for (let i = 0; i < src.length; i += 2) {
+      const ql = Math.max(-1, Math.min(1, src[i] / 8388608));
+      const qr = Math.max(-1, Math.min(1, src[i + 1] / 8388608));
+      view.setInt16(off, ql < 0 ? ql * 32768 : ql * 32767, true);
+      view.setInt16(off + 2, qr < 0 ? qr * 32768 : qr * 32767, true);
+      off += 4;
+      const a = Math.max(Math.abs(ql), Math.abs(qr));
       if (a > peak) peak = a;
-      sumSq += q * q;
-      samples++;
+      sumSq += ql * ql + qr * qr;
+      samples += 2;
+
+      // A cheap high-band share meter.  It is not a spectrum, but it catches
+      // the shaped 12-bit hiss that peak/RMS alone looked past in E2.
+      const mono = (ql + qr) * 0.5;
+      const hy = hpA * (hpPrevY + mono - hpPrevX);
+      hpPrevX = mono;
+      hpPrevY = hy;
+      hpSq += hy * hy;
+      monoSq += mono * mono;
+
+      winSq += ql * ql + qr * qr;
+      winN += 2;
+      if (winN >= 2 * PHYSICAL_RATE) {
+        winRms.push(Math.sqrt(winSq / winN));
+        winSq = 0;
+        winN = 0;
+      }
     }
     frame += n;
     if ((frame % 262144) < blockSize) {
       setStatus("Rendering " + (100 * frame / frames).toFixed(0) + "%...");
-      await new Promise((resolve) => requestAnimationFrame(resolve));
+      await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
 
@@ -102,10 +140,17 @@ async function render()
   $("download").href = lastUrl;
   $("download").download = "nimb-101-" + seconds.toFixed(0) + "s.wav";
   $("download").hidden = false;
+  if (winN) winRms.push(Math.sqrt(winSq / winN));
   const rms = Math.sqrt(sumSq / Math.max(1, samples));
   const db = (v) => v > 0 ? (20 * Math.log10(v)).toFixed(1) + " dBFS" : "-inf dBFS";
+  const growth = winRms.length > 1 ? (20 * Math.log10((winRms[winRms.length - 1] || 1e-9) /
+                                    (winRms[0] || 1e-9))).toFixed(1) + " dB" : "n/a";
+  const hf = db(Math.sqrt(hpSq / Math.max(monoSq, 1e-12)));
   setStatus("Done. " + frames + " frames, " + api.mem() + " free pool blocks, " + wd +
-            " watchdog events. Peak " + db(peak) + ", RMS " + db(rms) + ".");
+            " watchdog events. Peak " + db(peak) + ", RMS " + db(rms) +
+            ". RMS/s: " + winRms.slice(0, 10).map(db).join(" -> ") +
+            " (growth " + growth + "). >6 kHz share " + hf +
+            ". Excitation: " + excitation + ".");
   $("go").disabled = false;
 }
 
@@ -115,14 +160,25 @@ createModule().then((m) => {
     init: m.cwrap("nimb_offline_init", null, []),
     apply: m.cwrap("nimb_offline_apply", null, []),
     fx: m.cwrap("nimb_offline_patch", null, ["number", "number", "number", "number", "number", "number", "number", "number"]),
+    loop: m.cwrap("nimb_offline_loop", null, ["number", "number", "number", "number", "number", "number", "number"]),
+    eq: m.cwrap("nimb_offline_eq", null, ["number", "number", "number", "number"]),
     inject: m.cwrap("nimb_offline_inject", null, ["number", "number"]),
     render: m.cwrap("nimb_offline_render", null, ["number", "number"]),
     block: m.cwrap("nimb_offline_block", "number", []),
     buffer: m.cwrap("nimb_offline_buffer", "number", []),
     watchdog: m.cwrap("nimb_offline_watchdog", "number", []),
-    mem: m.cwrap("nimb_offline_mem", "number", [])
+    mem: m.cwrap("nimb_offline_mem", "number", []),
+    settings: () => {
+      const p = m.cwrap("nimb_offline_settings", "number", [])();
+      const n = m.cwrap("nimb_offline_settings_size", "number", [])();
+      const view = new DataView(m.HEAP32.buffer);
+      const out = [];
+      for (let i = 0; i < n; i++) out.push(view.getUint8(p + i));
+      return out;
+    }
   };
   api.init();
+  window.nimbRenderApi = api;       // measurement hooks for automated sweeps
   ready = true;
   $("go").disabled = false;
   setStatus("Engine ready. " + api.block() + " output frames per block.");

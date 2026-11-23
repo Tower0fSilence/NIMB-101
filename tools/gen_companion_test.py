@@ -33,12 +33,12 @@ def _defaults() -> bytes:
     out = bytearray(struct.pack("<IH", 0x4E494D31, 100))
     for i in range(4):                     # matrix[from][to]
         for c in range(4):
-            out += struct.pack("<b", 84 if i == c else 18)
+            out += struct.pack("<b", 62 if i == c else 28)
     # (fxtype in slot 1, its four parameters): RODENT, DLY1, SUBFUZZ, empty
     strips = [(5, (80, -10, -10, 20)), (20, (40, 90, 96, 0)),
               (18, (80, 0, -8, 60)), (0, (0, 0, 0, 0))]
     for c, (fxtype, p) in enumerate(strips):
-        out += struct.pack("<6b", 32, 0, 0, 0, 16, c * 84 - 126)   # gain..pan
+        out += struct.pack("<6b", 64, 35, 0, 10, 0, c * 84 - 126)   # gain..pan
         out += struct.pack("<B", 0)                                # mute
         out += bytes([fxtype, 0, 0, 0])
         out += struct.pack("<4b", *p) + bytes(12)

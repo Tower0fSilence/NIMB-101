@@ -3,7 +3,7 @@
 #   nimb-101/build/host/nimb-101_host nimb-101/tests/basic.txt nimb-101/build/host
 wait 600
 shot boot.png
-# E2 defaults: four strips, dirt + delay + sub-octave fuzz, no sound until a key strikes one
+# E3 defaults: four strips, dirt + delay + sub-octave fuzz, already singing from its noise floor
 expect bpm 120
 expect ch 0
 expect slot 0
@@ -33,11 +33,11 @@ key 4 up
 # K1..K4 edit input gain and the three fixed EQ bands, before the inserts
 turn K1 8
 wait 30
-expect gain 40
+expect gain 72
 expect dirty 1
 turn K2 -6
 wait 30
-expect low -6
+expect low 29
 # SEL / LFO step channels; FX / ENV step effect slots
 tap SEL
 wait 30
@@ -98,12 +98,12 @@ expect store_writes 1
 reboot
 wait 600
 expect bpm 240
-expect gain 40
-expect low -6
+expect gain 72
+expect low 29
 expect ch 0
 expect pmode 0
 expect dirty 0
-# the strike rings on: capture it and check the loop is audible and stable
+# the loop is already singing; capture it and check a strike perturbs but does not break it
 wav board.wav
 key 0 down 110
 wait 100

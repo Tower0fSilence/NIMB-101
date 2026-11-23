@@ -45,6 +45,37 @@ EMSCRIPTEN_KEEPALIVE void nimb_offline_apply(void)
     nimb_engine_reset();
 }
 
+/* Measurement hook only.  It lets the render page sweep the loop operating
+ * point without rebuilding the WASM; the firmware knobs are unchanged. */
+EMSCRIPTEN_KEEPALIVE void nimb_offline_loop(int8_t gain, int8_t low, int8_t mid,
+                                            int8_t high, int8_t self, int8_t cross,
+                                            int8_t out)
+{
+    uint32_t c, i;
+    for (c = 0; c < NIMB_CH; c++) {
+        offline_set.ch[c].gain = gain;
+        offline_set.ch[c].low = low;
+        offline_set.ch[c].mid = mid;
+        offline_set.ch[c].high = high;
+        offline_set.ch[c].out = out;
+        for (i = 0; i < NIMB_CH; i++)
+            offline_set.matrix[i][c] = i == c ? self : cross;
+    }
+    nimb_engine_apply(&offline_set);
+    nimb_engine_reset();
+}
+
+/* Per-strip measurement hook for the EQ-as-pitch-control tests. */
+EMSCRIPTEN_KEEPALIVE void nimb_offline_eq(uint32_t ch, int8_t low, int8_t mid, int8_t high)
+{
+    if (ch >= NIMB_CH) return;
+    offline_set.ch[ch].low = low;
+    offline_set.ch[ch].mid = mid;
+    offline_set.ch[ch].high = high;
+    nimb_engine_apply(&offline_set);
+    nimb_engine_reset();
+}
+
 EMSCRIPTEN_KEEPALIVE void nimb_offline_inject(uint32_t ch, uint32_t vel)
 {
     nimb_engine_inject(ch, vel);

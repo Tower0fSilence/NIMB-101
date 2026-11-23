@@ -2,8 +2,8 @@
 
 NIMB-101 is a no-input mixing board for the M-VAVE FM-1: four channels, a
 bipolar feedback matrix and a chain of effects in every loop. There are no
-oscillators — the sound is the effects feeding back into themselves, played by
-gain and routing. Keys strike a channel or mute it.
+oscillators — the board sings from its own feedback noise, played by gain,
+resonant EQ and routing. Keys strike a channel or mute it.
 
 This is version {{VERSION}}. You install it at your own risk, and the installer
 can put M-VAVE's own firmware back.

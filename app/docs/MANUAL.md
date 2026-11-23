@@ -51,9 +51,13 @@ effect's four knobs and their values instead.
 | REC button | HOLD: ignore new key strikes until pressed again |
 | SAVE button | write settings to flash |
 
-Pressing a key does not play a note. It injects energy into a loop, which the
-effects and the matrix then shape. Long, changing sounds come from turning
-gain, EQ and routing while the loop is running.
+The board sings by itself: a permanent low-level noise floor feeds the loops,
+and wherever the loop gain passes unity the board self-oscillates. Pressing a
+key does not play a note — it injects a short burst of energy that perturbs the
+running tone. Long, changing sounds come from turning gain, EQ and routing
+while the loop is running. The resonant EQ is the main pitch control: boosting
+a band raises its Q and moves the tone, cutting it can drop the loop below
+unity and silence the board.
 
 ## Effects
 
@@ -88,8 +92,10 @@ reader as the firmware.
 
 ## Troubleshooting
 
-- **No sound:** press one of keys 1–4 to strike a channel. A muted channel
-  stays silent; keys 5–8 toggle mute.
+- **No sound:** at the default settings the board should already be singing
+  from its noise floor. If it is silent, a channel may be muted (keys 5–8), or
+  gain / EQ may have pulled the loop below unity — raise the input gain or the
+  mid band. A key strike can also kick a stalled loop back into life.
 - **Everything is quiet:** check the channel's gain (K1) and whether its
   effect slot is bypassed (EDIT).
 - **Loud or unstable:** lower the channel's output or input gain, or reduce a

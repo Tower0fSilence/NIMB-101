@@ -3,19 +3,25 @@
  *
  * Format contract
  * ---------------
- * The graph is a 16 kHz stereo feedback network.  Channel outputs are written
- * into a four-by-four matrix and read back one internal sample later, so every
- * loop has at least one sample of delay.  All stored loop values are signed
- * 12-bit Q11.  Dither is triangular (two independent bits) and the previous
- * quantisation error is fed forward, giving a first-order noise shaper.  Delay
- * lines pack two 12-bit samples into three bytes, mono, before the matrix sum.
- * The result is reconstructed at the FM-1's physical rate, 750000/17 Hz, by
- * cubic interpolation and a gentle reconstruction filter, then scaled into
- * signed Q23.
+ * The graph is a 16 kHz stereo feedback network, played like a real no-input
+ * board: a permanent, very low-level noise floor is amplified round a loop
+ * whose gain passes unity only at the frequencies selected by the resonant
+ * three-band EQ.  Keys are short disturbances of an already-live system, not
+ * the sound source.  Each channel has its own short packed 12-bit loop delay
+ * before the four-by-four matrix, so the loops are incommensurate and beat.
  *
- * Nothing here is a synth engine.  The only source is the key injection noise
- * burst in nimb_engine_inject(); after that, the sound is the effects feeding
- * back into themselves.
+ * The loop state is signed 12-bit Q11.  Dither is triangular (two independent
+ * bits, half an LSB peak) with half of the previous quantisation error fed
+ * back, keeping the required dithered/noise-shaped 12-bit storage without the
+ * aggressive upward hiss of the E2 quantiser.  Quantisation happens only at
+ * real storage boundaries.  Effect delay memory packs two 12-bit samples into
+ * three bytes, mono, before the matrix sum; the four stereo loop delays use
+ * the same packing, one line per side.  The result is reconstructed at the
+ * FM-1's physical rate, 750000/17 Hz, by cubic interpolation and a two-pole
+ * lowpass, then scaled into signed Q23.
+ *
+ * Nothing here is a synth engine.  Noise, gain, resonance, routing and the
+ * effects in the loops are the whole instrument.
  */
 #include "engine.h"
 #include "plat.h"
@@ -30,6 +36,15 @@
 #define NIMB_POOL_BLKS    (NIMB_POOL_BYTES / 256u)
 #define NIMB_DLY_SAMPLES  8192u                    /* 0.512 s at 16 kHz */
 #define NIMB_DLY_BYTES    ((NIMB_DLY_SAMPLES * 3u) / 2u)
+
+/* The transport delay is part of the loop, not an effect slot.  These are the
+ * digital equivalent of the analogue desk's limiter look-ahead: 15-21 ms at
+ * 16 kHz puts the comb fundamentals around 47-64 Hz, so the resonant EQ selects
+ * a low harmonic instead of a high whistle.  Prime lengths keep the strips
+ * from locking to one pitch.  Four stereo packed 12-bit lines cost ~4 KiB. */
+#define NIMB_LOOP_MAX     337u
+#define NIMB_LOOP_BYTES   (((NIMB_LOOP_MAX + 1u) / 2u) * 3u)
+static const uint16_t loop_len[NIMB_CH] = { 251u, 277u, 307u, 337u };
 
 static uint8_t  nimb_fx_pool[NIMB_POOL_BYTES] __attribute__((aligned(4))) PLAT_POOL;
 static uint16_t nimb_pool_map[NIMB_POOL_BLKS];
@@ -50,7 +65,11 @@ typedef struct {
 } nimb_fx_state_t;
 
 static nimb_bq        bq[NIMB_CH][3][2];
-static float          ch_prev[NIMB_CH][2];
+static nimb_bq        loop_lp[NIMB_CH];       /* channel bandwidth inside the loop */
+static uint8_t        loop_mem[NIMB_CH][2][NIMB_LOOP_BYTES];
+static uint16_t       loop_w[NIMB_CH];
+static int16_t        next_l[NIMB_CH], next_r[NIMB_CH]; /* one synchronous tick */
+static float          seed_lp[NIMB_CH][2];
 static float          dc_x[NIMB_CH][2], dc_y[NIMB_CH][2];
 static float          fx_z[NIMB_CH][NIMB_SLOTS];
 static float          fx_a[NIMB_CH][NIMB_SLOTS];
@@ -83,12 +102,12 @@ static float          spread_l[NIMB_CH], spread_r[NIMB_CH];
 static float          mx[NIMB_CH][NIMB_CH];
 
 static uint32_t  rng = 0x4E494D31u;
-static int32_t   qerr;
+static float     qerr;                      /* previous 12-bit quantisation error */
 static uint32_t  phase;                     /* 0..135: output-rate fractional index */
-static int32_t   hist_l[5], hist_r[5];       /* oldest .. newest, catmull uses [1..4] */
-static float     recon_l, recon_r;
+static float     hist_l[5], hist_r[5];      /* oldest .. newest, catmull uses [1..4] */
+static nimb_bq    out_lp[2];                /* two-pole output reconstruction */
 static float     master_now;
-static int32_t   internal_l, internal_r;
+static float     internal_l, internal_r;
 static uint32_t  watchdog_events;
 static uint8_t   hist_ready;
 
@@ -191,6 +210,35 @@ static void delay_write(nimb_fx_state_t *d, uint16_t idx, int16_t s)
     }
 }
 
+/* Short feedback-path delay.  Packed exactly like the FX delay memory: two
+ * 12-bit samples in three bytes.  The read position is the current write
+ * position, i.e. the oldest sample in the ring. */
+static int16_t loop_read(uint32_t c, uint32_t side)
+{
+    const uint8_t *p = loop_mem[c][side];
+    uint16_t idx = loop_w[c], v;
+    uint32_t off = ((uint32_t)idx >> 1u) * 3u;
+    if (idx & 1u)
+        v = (uint16_t)(((uint16_t)(p[off + 1u] & 0x0Fu) << 8u) | p[off + 2u]);
+    else
+        v = (uint16_t)(((uint16_t)p[off] << 4u) | (p[off + 1u] >> 4u));
+    return unpack12(v);
+}
+
+static void loop_write(uint32_t c, uint32_t side, int16_t s)
+{
+    uint8_t *p = loop_mem[c][side];
+    uint16_t idx = loop_w[c], v = pack12(s);
+    uint32_t off = ((uint32_t)idx >> 1u) * 3u;
+    if (idx & 1u) {
+        p[off + 1u] = (uint8_t)((p[off + 1u] & 0xF0u) | (v >> 8u));
+        p[off + 2u] = (uint8_t)v;
+    } else {
+        p[off] = (uint8_t)(v >> 4u);
+        p[off + 1u] = (uint8_t)((p[off + 1u] & 0x0Fu) | ((v & 0x0Fu) << 4u));
+    }
+}
+
 static uint16_t delay_len(int8_t p)
 {
     uint32_t n = 256u + (uint32_t)(p + 127) * 31u;
@@ -212,17 +260,15 @@ static void delay_config(nimb_fx_state_t *d, const int8_t p[4])
     }
 }
 
-static int16_t delay_process(nimb_fx_state_t *d, int16_t x)
+static float delay_process(nimb_fx_state_t *d, float x)
 {
     int16_t y;
-    float out;
     if (!d->block || d->block == 0xFFFFu || !d->len)
         return x;                            /* allocation failed: straight wire */
     y = delay_read(d, d->w);
-    delay_write(d, d->w, q11_quant((float)x + d->fb * (float)y));
+    delay_write(d, d->w, q11_quant(x + d->fb * (float)y));
     if (++d->w >= d->len) d->w = 0;
-    out = (float)x + d->wet * ((float)y - (float)x);
-    return q11_quant(out);
+    return x + d->wet * ((float)y - x);      /* stay floating until the loop write */
 }
 
 /* ----------------------------------------------------------------- maths --- */
@@ -242,18 +288,19 @@ static int bad_float(float x)
 
 static int16_t q11_quant(float x)
 {
-    int32_t base, v, d;
+    int32_t v;
+    float shaped, d;
     uint32_t a, c;
     if (bad_float(x)) { watchdog_events++; return 0; }
     a = rnd(); c = rnd();
-    d = (int32_t)(a >> 31) - (int32_t)(c >> 31);   /* -1, 0 or 1 LSB, triangular */
-    base = (int32_t)(x + (x >= 0.0f ? 0.5f : -0.5f));
-    v = base + qerr + d;
+    d = 0.5f * (float)((int32_t)(a >> 31) - (int32_t)(c >> 31)); /* +/-0.5 LSB TPDF */
+    shaped = x + 0.5f * qerr + d;                  /* gentle first-order shaping */
+    v = (int32_t)(shaped + (shaped >= 0.0f ? 0.5f : -0.5f));
     if (v > NIMB_Q11_MAX) v = NIMB_Q11_MAX;
     else if (v < NIMB_Q11_MIN) v = NIMB_Q11_MIN;
-    qerr = base + qerr - v;                        /* first-order upward shaping */
-    if (qerr > 2) qerr = 2;
-    else if (qerr < -2) qerr = -2;
+    qerr = x - (float)v;                           /* error fed to the next sample */
+    if (qerr > 1.0f) qerr = 1.0f;
+    else if (qerr < -1.0f) qerr = -1.0f;
     return (int16_t)v;
 }
 
@@ -316,6 +363,49 @@ static void bq_peak(nimb_bq *b, float fc, float db)
     b->z1 = b->z2 = 0.0f;
 }
 
+/* The board's three fixed bands stay peaking bands, but each knob moves its
+ * centre inside that band and raises Q with boost.  That is what makes the
+ * console's EQ a pitch control: the loop only sings where its gain passes
+ * unity, so turning a band moves the dominant tone. */
+static void bq_peak_q_calc(nimb_bq *b, float fc, float db, float q)
+{
+    float A = fm_db2lin(db * 0.5f), w = FM_TWO_PI * fc / (float)NIMB_RATE;
+    float alpha = fm_sinf(w) / (2.0f * q), cw = fm_cosf(w);
+    float b0 = 1.0f + alpha * A, b1 = -2.0f * cw, b2 = 1.0f - alpha * A;
+    float a0 = 1.0f + alpha / A, a1 = -2.0f * cw, a2 = 1.0f - alpha / A;
+    b->b0 = b0 / a0; b->b1 = b1 / a0; b->b2 = b2 / a0;
+    b->a1 = a1 / a0; b->a2 = a2 / a0;
+}
+
+static void bq_eq_band(nimb_bq *b, int8_t knob, float fmin, float octaves)
+{
+    float u = ((float)knob + 127.0f) / 254.0f;
+    float fc = fmin * fm_exp2f(u * octaves);
+    float db = (float)knob * 0.14f;               /* -17.8 .. +17.8 dB */
+    float q = 1.5f + 14.0f * (db > 0.0f ? db / 18.0f : 0.0f);
+    if (fc > 6500.0f) fc = 6500.0f;
+    bq_peak_q_calc(b, fc, db, q);
+    b->z1 = b->z2 = 0.0f;
+}
+
+/* Butterworth 2-pole lowpass.  The caller supplies the rate because the loop
+ * bandwidth filter runs at 16 kHz while reconstruction runs at 44.1 kHz. */
+static void bq_lowpass_at(nimb_bq *b, float fc, float q, float rate)
+{
+    float w = FM_TWO_PI * fc / rate;
+    float cw = fm_cosf(w), alpha = fm_sinf(w) / (2.0f * q);
+    float b0 = (1.0f - cw) * 0.5f, b1 = 1.0f - cw, b2 = b0;
+    float a0 = 1.0f + alpha, a1 = -2.0f * cw, a2 = 1.0f - alpha;
+    b->b0 = b0 / a0; b->b1 = b1 / a0; b->b2 = b2 / a0;
+    b->a1 = a1 / a0; b->a2 = a2 / a0;
+    b->z1 = b->z2 = 0.0f;
+}
+
+static void bq_lowpass(nimb_bq *b, float fc, float q)
+{
+    bq_lowpass_at(b, fc, q, 44117.65f);
+}
+
 static void bq_flat(nimb_bq *b)
 {
     b->b0 = 1.0f;
@@ -363,60 +453,60 @@ static const nimb_fx_info_t FX_INFO[NIMB_FX_N] = {
     [NIMB_FX_NONE] = { .name = "NONE", .topo = TOPO_NONE },
 
     [NIMB_FX_CLEAN] = { .name = "CLEAN", .pn = {"GAIN", "TONE", "LEVEL", "BODY"},
-        .pd = {48, 0, 0, 0}, .topo = TOPO_CLEAN, .gain = 1.6f, .lp = 9000.0f, .limit = 1.0f },
+        .pd = {48, 0, 0, 0}, .topo = TOPO_CLEAN, .gain = 1.2f, .lp = 9000.0f, .limit = 1.0f },
     [NIMB_FX_TREBLE] = { .name = "TREBLE", .pn = {"GAIN", "TONE", "LEVEL", "BODY"},
-        .pd = {40, 30, 0, 0}, .topo = TOPO_TREBLE, .gain = 2.5f, .hp = 1400.0f,
+        .pd = {40, 30, 0, 0}, .topo = TOPO_TREBLE, .gain = 1.5f, .hp = 1400.0f,
         .lp = 9000.0f, .limit = 1.0f },
 
     [NIMB_FX_SCREAMER] = { .name = "SCREAMER", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
-        .pd = {72, 0, -6, 0}, .topo = TOPO_SOFT, .gain = 4.0f, .hp = 720.0f,
+        .pd = {72, 0, -6, 0}, .topo = TOPO_SOFT, .gain = 2.2f, .hp = 720.0f,
         .lp = 4500.0f, .limit = 1.0f, .mid = 6.0f, .bias = 0.10f },
     [NIMB_FX_KLON] = { .name = "KLON", .pn = {"GAIN", "TONE", "LEVEL", "BITE"},
-        .pd = {60, 0, 0, 0}, .topo = TOPO_SOFT, .gain = 3.0f, .hp = 400.0f,
+        .pd = {60, 0, 0, 0}, .topo = TOPO_SOFT, .gain = 1.8f, .hp = 400.0f,
         .lp = 7000.0f, .limit = 1.0f, .mid = 3.0f, .bias = 0.05f },
     [NIMB_FX_OCD] = { .name = "OCD", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
-        .pd = {70, 6, -6, 10}, .topo = TOPO_SOFT, .gain = 5.0f, .hp = 250.0f,
+        .pd = {70, 6, -6, 10}, .topo = TOPO_SOFT, .gain = 2.6f, .hp = 250.0f,
         .lp = 6000.0f, .limit = 1.0f, .mid = 2.0f, .bias = 0.05f },
     [NIMB_FX_OD250] = { .name = "OD250", .pn = {"DRIVE", "TONE", "LEVEL", "GRIT"},
-        .pd = {68, 0, -6, 0}, .topo = TOPO_SOFT, .gain = 6.0f, .hp = 120.0f,
+        .pd = {68, 0, -6, 0}, .topo = TOPO_SOFT, .gain = 2.8f, .hp = 120.0f,
         .lp = 5000.0f, .limit = 1.0f },
     [NIMB_FX_DISTP] = { .name = "DIST+", .pn = {"DIST", "TONE", "LEVEL", "GRIT"},
-        .pd = {76, 0, -10, 0}, .topo = TOPO_SOFT, .gain = 8.0f, .hp = 160.0f,
+        .pd = {76, 0, -10, 0}, .topo = TOPO_SOFT, .gain = 3.2f, .hp = 160.0f,
         .lp = 4500.0f, .limit = 0.95f },
 
     [NIMB_FX_RODENT] = { .name = "RODENT", .pn = {"DIST", "FILTER", "LEVEL", "GRIT"},
-        .pd = {80, -10, -10, 20}, .topo = TOPO_HARD, .gain = 12.0f, .hp = 120.0f,
+        .pd = {80, -10, -10, 20}, .topo = TOPO_HARD, .gain = 3.6f, .hp = 120.0f,
         .lp = 4200.0f, .limit = 0.90f, .mid = 2.0f },
     [NIMB_FX_DS1] = { .name = "DS1", .pn = {"DIST", "TONE", "LEVEL", "GRIT"},
-        .pd = {70, 0, -8, 10}, .topo = TOPO_HARD, .gain = 10.0f, .hp = 180.0f,
+        .pd = {70, 0, -8, 10}, .topo = TOPO_HARD, .gain = 3.2f, .hp = 180.0f,
         .lp = 5500.0f, .limit = 0.95f },
     [NIMB_FX_HM1] = { .name = "HM1", .pn = {"DIST", "TONE", "LEVEL", "MID"},
-        .pd = {80, 10, -10, 30}, .topo = TOPO_HARD, .gain = 14.0f, .hp = 200.0f,
+        .pd = {80, 10, -10, 30}, .topo = TOPO_HARD, .gain = 4.2f, .hp = 200.0f,
         .lp = 3800.0f, .limit = 0.85f, .mid = 8.0f },
     [NIMB_FX_CHAINSAW] = { .name = "CHAINSAW", .pn = {"DIST", "TONE", "LEVEL", "MID"},
-        .pd = {86, 20, -12, 40}, .topo = TOPO_HARD, .gain = 18.0f, .hp = 250.0f,
+        .pd = {86, 20, -12, 40}, .topo = TOPO_HARD, .gain = 5.0f, .hp = 250.0f,
         .lp = 3400.0f, .limit = 0.80f, .mid = 10.0f },
     [NIMB_FX_METAL] = { .name = "METAL", .pn = {"DIST", "TONE", "LEVEL", "MID"},
-        .pd = {82, 0, -12, 20}, .topo = TOPO_HARD, .gain = 16.0f, .hp = 300.0f,
+        .pd = {82, 0, -12, 20}, .topo = TOPO_HARD, .gain = 4.6f, .hp = 300.0f,
         .lp = 5000.0f, .limit = 0.85f, .mid = -10.0f },
     [NIMB_FX_BROWN] = { .name = "BROWN", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
-        .pd = {70, 0, -8, 20}, .topo = TOPO_HARD, .gain = 15.0f, .hp = 160.0f,
+        .pd = {70, 0, -8, 20}, .topo = TOPO_HARD, .gain = 4.0f, .hp = 160.0f,
         .lp = 4500.0f, .limit = 0.90f, .mid = 4.0f },
     [NIMB_FX_VH4] = { .name = "VH4", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
-        .pd = {74, 0, -10, 16}, .topo = TOPO_HARD, .gain = 17.0f, .hp = 140.0f,
+        .pd = {74, 0, -10, 16}, .topo = TOPO_HARD, .gain = 4.4f, .hp = 140.0f,
         .lp = 4000.0f, .limit = 0.90f, .mid = 2.0f },
 
     [NIMB_FX_MUFF] = { .name = "MUFF", .pn = {"SUSTAIN", "TONE", "LEVEL", "BIAS"},
-        .pd = {76, 0, -8, 30}, .topo = TOPO_FUZZ, .gain = 8.0f, .hp = 60.0f,
+        .pd = {76, 0, -8, 30}, .topo = TOPO_FUZZ, .gain = 3.0f, .hp = 60.0f,
         .lp = 3000.0f, .limit = 1.0f, .bias = 0.05f },
     [NIMB_FX_FACE] = { .name = "FACE", .pn = {"FUZZ", "TONE", "LEVEL", "BIAS"},
-        .pd = {70, 0, -10, 40}, .topo = TOPO_FUZZ, .gain = 10.0f, .hp = 40.0f,
+        .pd = {70, 0, -10, 40}, .topo = TOPO_FUZZ, .gain = 3.6f, .hp = 40.0f,
         .lp = 2500.0f, .limit = 1.0f, .mid = 2.0f, .bias = 0.15f },
     [NIMB_FX_BENDER] = { .name = "BENDER", .pn = {"FUZZ", "TONE", "LEVEL", "BIAS"},
-        .pd = {74, 0, -10, 30}, .topo = TOPO_FUZZ, .gain = 11.0f, .hp = 100.0f,
+        .pd = {74, 0, -10, 30}, .topo = TOPO_FUZZ, .gain = 4.0f, .hp = 100.0f,
         .lp = 2800.0f, .limit = 1.0f, .mid = 4.0f, .bias = 0.10f },
     [NIMB_FX_SUBFUZZ] = { .name = "SUBFUZZ", .pn = {"FUZZ", "TONE", "LEVEL", "SUB"},
-        .pd = {80, 0, -8, 60}, .topo = TOPO_SUB, .gain = 9.0f, .hp = 70.0f,
+        .pd = {80, 0, -8, 60}, .topo = TOPO_SUB, .gain = 3.2f, .hp = 70.0f,
         .lp = 2600.0f, .limit = 1.0f, .bias = 0.02f },
 
     [NIMB_FX_LP1] = { .name = "LP1", .pn = {"CUT", "", "", ""},
@@ -469,8 +559,10 @@ static void dirt_config(uint32_t c, uint32_t s, uint8_t type, const int8_t p[4])
     float fc;
 
     g->topo  = f->topo;
-    g->drive = f->gain * fm_exp2f((u0 - 0.5f) * 4.0f);
-    g->level = fm_db2lin((float)p[2] * 0.12f);
+    g->drive = f->gain * fm_exp2f((u0 - 0.5f) * 3.0f);
+    /* Makeup falls as drive rises: clipping must grow progressively, not jump
+     * straight to a square wave at the default knob position. */
+    g->level = fm_db2lin((float)p[2] * 0.10f) / (1.0f + 0.10f * g->drive);
     g->limit = f->limit;
     g->bias  = f->bias;
     g->hp_a  = op1_a(f->hp);
@@ -581,15 +673,15 @@ void nimb_engine_defaults(nimb_settings_t *s)
     s->magic = NIMB_SETTINGS_MAGIC;
     s->bpm = 120u;
     for (c = 0; c < NIMB_CH; c++) {
-        s->ch[c].gain = 32;                 /* about +4 dB */
-        s->ch[c].low = 0;
-        s->ch[c].mid = 0;
-        s->ch[c].high = 0;
-        s->ch[c].out = 16;                  /* about +2 dB */
+        s->ch[c].gain = 64;                 /* +8 dB: just past the singing point */
+        s->ch[c].low = 35;                  /* ~190 Hz resonance */
+        s->ch[c].mid = 0;                   /* unity: turn up to select a higher mode */
+        s->ch[c].high = 10;                 /* gentle top lift */
+        s->ch[c].out = 0;                   /* unity; the limiter holds the loop */
         s->ch[c].pan = (int8_t)((int32_t)c * 84 - 126);
         s->ch[c].mute = 0;
         for (i = 0; i < NIMB_CH; i++)
-            s->matrix[i][c] = (int8_t)(i == c ? 84 : 18);
+            s->matrix[i][c] = (int8_t)(i == c ? 62 : 28);
         for (sidx = 0; sidx < NIMB_SLOTS; sidx++) {
             s->ch[c].fxtype[sidx] = NIMB_FX_NONE;
             s->ch[c].bypass[sidx] = 0;
@@ -677,12 +769,16 @@ void nimb_engine_apply(const nimb_settings_t *s)
             spread_l[c] = fm_cosf(a);
             spread_r[c] = fm_sinf(a);
         }
-        bq_lowshelf(&bq[c][0][0], 220.0f, (float)s->ch[c].low * 0.12f);
-        bq_lowshelf(&bq[c][0][1], 220.0f, (float)s->ch[c].low * 0.12f);
-        bq_peak(&bq[c][1][0], 1000.0f, (float)s->ch[c].mid * 0.12f);
-        bq_peak(&bq[c][1][1], 1000.0f, (float)s->ch[c].mid * 0.12f);
-        bq_highshelf(&bq[c][2][0], 4000.0f, (float)s->ch[c].high * 0.12f);
-        bq_highshelf(&bq[c][2][1], 4000.0f, (float)s->ch[c].high * 0.12f);
+        bq_eq_band(&bq[c][0][0], s->ch[c].low,  50.0f, 3.0f);
+        bq_eq_band(&bq[c][0][1], s->ch[c].low,  50.0f, 3.0f);
+        bq_eq_band(&bq[c][1][0], s->ch[c].mid, 120.0f, 4.2f);
+        bq_eq_band(&bq[c][1][1], s->ch[c].mid, 120.0f, 4.2f);
+        bq_eq_band(&bq[c][2][0], s->ch[c].high, 1200.0f, 2.8f);
+        bq_eq_band(&bq[c][2][1], s->ch[c].high, 1200.0f, 2.8f);
+        /* Fixed channel bandwidth, like an op-amp rolling off before the
+         * output stage.  It stops dirt harmonics turning the loop into an
+         * ultrasonic whistle and is outside the user's EQ by design. */
+        bq_lowpass_at(&loop_lp[c], 600.0f, 0.707f, (float)NIMB_RATE);
         for (i = 0; i < NIMB_CH; i++)
             mx[i][c] = (float)s->matrix[i][c] / 127.0f;
         for (sidx = 0; sidx < NIMB_SLOTS; sidx++) {
@@ -703,7 +799,9 @@ void nimb_engine_reset(void)
         for (i = 0; i < NIMB_SLOTS; i++)
             if (fx[c][i].block && fx[c][i].block != 0xFFFFu)
                 memset(nimb_pool_ptr(fx[c][i].block), 0, NIMB_DLY_BYTES);
-    memset(ch_prev, 0, sizeof ch_prev);
+    memset(loop_mem, 0, sizeof loop_mem);
+    memset(loop_w, 0, sizeof loop_w);
+    memset(seed_lp, 0, sizeof seed_lp);
     memset(dc_x, 0, sizeof dc_x);
     memset(dc_y, 0, sizeof dc_y);
     memset(fx_z, 0, sizeof fx_z);
@@ -723,12 +821,18 @@ void nimb_engine_reset(void)
                 bq[c][i][j].z1 = 0.0f;
                 bq[c][i][j].z2 = 0.0f;
             }
+    for (c = 0; c < NIMB_CH; c++) {
+        loop_lp[c].z1 = 0.0f;
+        loop_lp[c].z2 = 0.0f;
+    }
     for (c = 0; c < NIMB_CH; c++)
         for (i = 0; i < NIMB_SLOTS; i++)
             fx[c][i].w = 0;
-    qerr = 0;
+    qerr = 0.0f;
+    rng = 0x4E494D31u;                    /* deterministic noise seed for renders */
     phase = 0;
-    recon_l = recon_r = 0.0f;
+    bq_lowpass(&out_lp[0], 9000.0f, 0.707f);
+    bq_lowpass(&out_lp[1], 9000.0f, 0.707f);
     master_now = 0.0f;
     hist_ready = 0;
 }
@@ -763,7 +867,8 @@ void nimb_engine_toggle_mute(uint32_t ch)
     if (ch < NIMB_CH) {
         cfg.ch[ch].mute = (uint8_t)!cfg.ch[ch].mute;
         if (cfg.ch[ch].mute) {
-            ch_prev[ch][0] = ch_prev[ch][1] = 0.0f;
+            memset(loop_mem[ch], 0, sizeof loop_mem[ch]);
+            loop_w[ch] = 0;
             inj_env[ch] = 0.0f;
         }
     }
@@ -779,22 +884,35 @@ void nimb_engine_inject(uint32_t ch, uint32_t vel)
 static void internal_tick(void)
 {
     uint32_t c, j, sidx;
-    int32_t sum_l = 0, sum_r = 0;
+    float sum_l = 0.0f, sum_r = 0.0f;
+
     for (c = 0; c < NIMB_CH; c++) {
-        float il = 0.0f, ir = 0.0f, ol, orr, inj;
+        float il = 0.0f, ir = 0.0f, ol, orr, inj, white;
         uint8_t pend;
 
+        /* Every channel sees the same previous tick: the loop delay is read
+         * here, and all writes are committed together at the end. */
         for (j = 0; j < NIMB_CH; j++) {
-            il += mx[j][c] * ch_prev[j][0];
-            ir += mx[j][c] * ch_prev[j][1];
+            il += mx[j][c] * (float)loop_read(j, 0);
+            ir += mx[j][c] * (float)loop_read(j, 1);
         }
+
+        /* The board's noise floor is the seed.  A little one-pole colouring
+         * keeps it pink-ish instead of a pure white hiss. */
+        white = (float)((int32_t)(rnd() & 0xFFFFu) - 32768) / 32768.0f;
+        seed_lp[c][0] += 0.12f * (white - seed_lp[c][0]);
+        il += 0.8f * (0.35f * white + 0.65f * seed_lp[c][0]);
+        white = (float)((int32_t)(rnd() & 0xFFFFu) - 32768) / 32768.0f;
+        seed_lp[c][1] += 0.12f * (white - seed_lp[c][1]);
+        ir += 0.8f * (0.35f * white + 0.65f * seed_lp[c][1]);
+
         pend = inj_pending[c];
         if (pend) {
             inj_pending[c] = 0;
             inj_env[c] = (float)pend / 127.0f;
         }
-        inj = (float)((int32_t)(rnd() & 0x0FFFu) - 2048) / 2048.0f * inj_env[c];
-        inj_env[c] *= 0.94f;
+        inj = (float)((int32_t)(rnd() & 0x0FFFu) - 2048) / 2048.0f * inj_env[c] * 320.0f;
+        inj_env[c] *= 0.975f;                    /* a tap, not a noise bed */
         il += inj;
         ir += inj;
 
@@ -808,45 +926,51 @@ static void internal_tick(void)
         ir = bq_run(&bq[c][2][1], ir);
 
         {
-            int16_t x = q11_quant(il);          /* mono until the output pan */
+            float x = 0.5f * (il + ir);          /* mono through the inserts */
             for (sidx = 0; sidx < NIMB_SLOTS; sidx++) {
                 uint8_t type = cfg.ch[c].fxtype[sidx];
                 if (cfg.ch[c].bypass[sidx] || type == NIMB_FX_NONE)
                     continue;                   /* true bypass: straight wire */
                 if (type == NIMB_FX_LP1) {
-                    fx_z[c][sidx] += fx_a[c][sidx] * ((float)x - fx_z[c][sidx]);
-                    x = q11_quant(fx_z[c][sidx]);
+                    fx_z[c][sidx] += fx_a[c][sidx] * (x - fx_z[c][sidx]);
+                    x = fx_z[c][sidx];
                 } else if (type == NIMB_FX_DLY) {
                     x = delay_process(&fx[c][sidx], x);
                 } else if (type < NIMB_FX_LP1) {
-                    x = q11_quant(dirt_process(c, sidx, (float)x));
+                    x = dirt_process(c, sidx, x);
                 }
             }
-            ol = (float)x * outgain[c] * spread_l[c];
-            orr = (float)x * outgain[c] * spread_r[c];
+            x = bq_run(&loop_lp[c], x);          /* channel bandwidth in the loop */
+            x = q11_quant(x);                    /* one dithered loop write */
+            ol = x * outgain[c] * spread_l[c];
+            orr = x * outgain[c] * spread_r[c];
         }
+
         if (cfg.ch[c].mute) ol = orr = 0.0f;
         ol = dc_block(c, 0, ol);
         orr = dc_block(c, 1, orr);
-        {
-            int16_t ql = q11_quant(softclip(ol));
-            int16_t qr = q11_quant(softclip(orr));
-            ch_prev[c][0] = (float)ql;
-            ch_prev[c][1] = (float)qr;
-            sum_l += ql;
-            sum_r += qr;
-        }
+        next_l[c] = q11_quant(softclip(ol));
+        next_r[c] = q11_quant(softclip(orr));
+        sum_l += (float)next_l[c];
+        sum_r += (float)next_r[c];
     }
-    internal_l = q11_quant(softclip((float)sum_l));
-    internal_r = q11_quant(softclip((float)sum_r));
-    (void)internal_l; (void)internal_r;
+
+    /* Commit the stereo loop delays only after all four strips are computed. */
+    for (c = 0; c < NIMB_CH; c++) {
+        loop_write(c, 0, next_l[c]);
+        loop_write(c, 1, next_r[c]);
+        if (++loop_w[c] >= loop_len[c]) loop_w[c] = 0;
+    }
+
+    internal_l = softclip(sum_l);               /* master bus stays floating */
+    internal_r = softclip(sum_r);
     hist_l[0] = hist_l[1]; hist_l[1] = hist_l[2]; hist_l[2] = hist_l[3]; hist_l[3] = hist_l[4]; hist_l[4] = internal_l;
     hist_r[0] = hist_r[1]; hist_r[1] = hist_r[2]; hist_r[2] = hist_r[3]; hist_r[3] = hist_r[4]; hist_r[4] = internal_r;
 }
 
-static float catmull(const int32_t *h, float f)
+static float catmull(const float *h, float f)
 {
-    float p0 = (float)h[0], p1 = (float)h[1], p2 = (float)h[2], p3 = (float)h[3];
+    float p0 = h[0], p1 = h[1], p2 = h[2], p3 = h[3];
     float a = -0.5f * p0 + 1.5f * p1 - 1.5f * p2 + 0.5f * p3;
     float b = p0 - 2.5f * p1 + 2.0f * p2 - 0.5f * p3;
     float c = -0.5f * p0 + 0.5f * p2;
@@ -880,18 +1004,18 @@ void nimb_engine_render(int32_t *lr, uint32_t n, uint32_t master_q12)
         f = (float)phase / 136.0f;
         yl = catmull(&hist_l[1], f);               /* between the last two internal samples */
         yr = catmull(&hist_r[1], f);
-        recon_l += 0.62f * (yl - recon_l);         /* ~7 kHz reconstruction */
-        recon_r += 0.62f * (yr - recon_r);
+        yl = bq_run(&out_lp[0], yl);               /* 2-pole 9 kHz reconstruction */
+        yr = bq_run(&out_lp[1], yr);
         master_now += 0.01f * (target - master_now);
-        if (bad_float(recon_l) || bad_float(recon_r) || bad_float(master_now) || watchdog_events) {
+        if (bad_float(yl) || bad_float(yr) || bad_float(master_now)) {
             watchdog_events++;
             nimb_engine_reset();
             memset(lr + 2u * i, 0, (size_t)(n - i) * 2u * sizeof(int32_t));
             return;
         }
-        out = recon_l * master_now * 4096.0f;
+        out = yl * master_now * 4096.0f;
         lr[2u * i] = to_q23(out);
-        out = recon_r * master_now * 4096.0f;
+        out = yr * master_now * 4096.0f;
         lr[2u * i + 1u] = to_q23(out);
     }
 }
