@@ -26,7 +26,8 @@ EMSCRIPTEN_KEEPALIVE void nimb_offline_init(void)
 }
 
 EMSCRIPTEN_KEEPALIVE void nimb_offline_patch(uint32_t ch, uint32_t slot, uint32_t type,
-                                             int8_t p0, int8_t p1, int8_t p2, uint8_t bypass)
+                                             int8_t p0, int8_t p1, int8_t p2, int8_t p3,
+                                             uint8_t bypass)
 {
     if (ch >= NIMB_CH || slot >= NIMB_SLOTS || type >= NIMB_FX_N)
         return;
@@ -35,7 +36,7 @@ EMSCRIPTEN_KEEPALIVE void nimb_offline_patch(uint32_t ch, uint32_t slot, uint32_
     offline_set.ch[ch].fxparam[slot][0] = p0;
     offline_set.ch[ch].fxparam[slot][1] = p1;
     offline_set.ch[ch].fxparam[slot][2] = p2;
-    offline_set.ch[ch].fxparam[slot][3] = 0;
+    offline_set.ch[ch].fxparam[slot][3] = p3;
 }
 
 EMSCRIPTEN_KEEPALIVE void nimb_offline_apply(void)

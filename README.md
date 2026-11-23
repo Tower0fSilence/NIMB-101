@@ -7,10 +7,10 @@ Four channels, a bipolar feedback matrix, and a chain of effects in every loop.
 There are no oscillators: the sound is the effects feeding back into themselves,
 played by gain and routing. Keys are strike / mute only.
 
-**Status:** phase E1 done. The real feedback engine, board UI and offline WAV
-renderer build and run in the browser emulator; the effect slots still hold the
-temporary `NONE / LP1 / DLY` placeholders. E2 replaces them with the full
-68-effect catalogue.
+**Status:** E2 first slice. The real feedback engine, board UI and offline WAV
+renderer build and run in the browser emulator. The effect slots now hold the
+eighteen-model dirt group plus the E1 `LP1` / `DLY1` insert types; the rest of
+the catalogue arrives in later E2 slices.
 
 ## Layout
 
@@ -75,7 +75,7 @@ this environment:
 The emulator's audio is the real `app_render()` from a WebAssembly build of
 `app/app.c`, so what you hear is the same graph the firmware will run.
 
-## Board controls (E1)
+## Board controls (E2)
 
 | Control | Action |
 | --- | --- |
@@ -84,17 +84,30 @@ The emulator's audio is the real `app_render()` from a WebAssembly build of
 | SELECT knob, SEL button / LFO button | select channel |
 | ALGO knob, FX button / ENV button | select effect slot 1–4 |
 | PRESET knob, OCT− / OCT+ | pick effect in that slot |
-| EDIT button | true bypass of that one insert |
+| EDIT button (short) | true bypass of that one insert |
+| EDIT button (hold ~0.6 s) | open the effect's four parameters on K1–K4 |
 | GLO button | mute the selected channel |
 | K1–K4 knobs | input gain, fixed low / mid / high EQ |
+| K1–K4 in parameter mode | the selected effect's four parameters |
 | HOME button | reset the feedback state |
-| REC button | tap tempo |
+| ARP button | tap tempo |
+| REC button | HOLD: ignore new key strikes until pressed again |
 | SAVE button | write settings to flash |
-| ARP button | spare (announces itself) |
 
 Per strip: mute/inject → input gain → fixed 3-band EQ → FX 1–4 → output gain →
 pan → stereo 4×4 feedback matrix. The EQ is before the inserts. Each effect has
 its own bypass flag and parameters; state is private per channel and slot.
+
+The dirt group is `CLEAN`, `TREBLE`, `SCREAMER`, `KLON`, `RODENT`, `DS1`,
+`DIST+`, `OD250`, `OCD`, `HM1`, `CHAINSAW`, `METAL`, `BROWN`, `VH4`, `MUFF`,
+`FACE`, `BENDER`, `SUBFUZZ`, followed by `LP1` and `DLY1`. Five shared
+topologies cover the eighteen models: clean/treble, soft clip, hard clip,
+multi-stage fuzz and the sub-octave fuzz. There is no oversampling, so
+high-gain models alias at the 16 kHz internal rate by design.
+
+The tempo and HOLD state are live controls only: tap tempo stays in the saved
+settings, but neither is shown on the normal screen. `NIMB-101` appears only on
+the power-on splash.
 
 ## Offline render
 
@@ -104,9 +117,10 @@ physical rate (44,117 Hz), bypassing the audio worklet. Set the length, master,
 strike interval and patch, then press **Render WAV**. The status line reports
 frames, free pool blocks, watchdog events, peak and RMS.
 
-A 30 s E1 render measures ~1.32 M frames, 1168 free pool blocks, 0 watchdog
-events, peak −2.0 dBFS and RMS −4.3 dBFS. The WAV is also a useful regression
-fixture before E2 changes the engine.
+A 10 s render of the E2 default patch reports 441,170 frames, 1,168 free pool
+blocks, 0 watchdog events, peak −1.8 dBFS and RMS −4.6 dBFS. The dirt-only
+patch reports 1,216 free blocks (no delay memory needed), peak −2.5 dBFS and
+RMS −7.3 dBFS. The WAV is a useful regression fixture as the catalogue grows.
 
 ## Engine notes
 
@@ -120,6 +134,10 @@ fixture before E2 changes the engine.
   headroom. The 240×48 canvas costs 23 KiB of `.bss`, not pool. `draw()` reuses
   that strip for five bands at y = 0/48/96/144/192, so the whole 240×240 LCD is
   readable with large fonts without taking delay memory away from the effects.
+- Dirt models run in the same 16 kHz, 12-bit loop. Five topologies and a
+  per-model coefficient table keep eighteen named pedals small: one-pole
+  pre-emphasis and tone filters, a hard/soft clipper, a two-stage fuzz, and a
+  hysteresis ÷2 divider for `SUBFUZZ`. No oversampling is used.
 - `nimb_engine_watchdog()` catches non-finite state and resets the graph.
 
 ## App settings (`app\fm1.toml`)
@@ -146,9 +164,10 @@ bytes, bpm 100), so its golden SysEx frames stay exact as the struct evolves.
 
 ## Next work
 
-1. **E2 — FX catalogue.** Replace the three placeholders with the 68 effects,
-   grouped: drive, wah/envelope/EQ, modulation, delay, reverb, pitch/ring,
-   dynamics/utility. Shutter and Glitch stay separate; Glitch is its own
+1. **E2 — the rest of the catalogue.** Add the remaining groups in slices:
+   wah/envelope/EQ, modulation, delay, reverb, pitch/ring, dynamics/utility.
+   The UI only cycles implemented effects, so each slice grows the list without
+   exposing dead IDs. Shutter and Glitch stay separate; Glitch is its own
    effect. Tap tempo only where it helps — not reverbs. Keep spring as one
    reverb choice among several.
 2. **E3 — UI.** BOARD (4 strips), MATRIX (4×4), CHAIN (4 slots), FX EDIT, PATCH.

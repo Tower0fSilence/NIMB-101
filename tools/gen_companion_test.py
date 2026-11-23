@@ -26,14 +26,29 @@ NAME = b"settings\0"
 KIND, FLAGS, ROOM = 6, 3, 3840
 
 # nimb_engine_defaults(), with bpm = 100 (bytes 4..5) so the test can see it land.
-DATA = bytes.fromhex(
-    "31 4D 49 4E 64 00 54 12 12 12 12 54 12 12 12 12 54 12 12 12 12 54 20 00 00 00 10 82 00 01 00 00 00 50 00 00"
-    "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 20 00 00 00 10 D6 00 02 00 00 00 28 5A 60 00 00 00 00 00"
-    "00 00 00 00 00 00 00 00 00 00 00 00 20 00 00 00 10 2A 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
-    "00 00 00 00 00 00 00 20 00 00 00 10 7E 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00"
-    "00 00 00 00"
-)
-assert len(DATA) == 148, len(DATA)
+# Built explicitly from the layout so the golden bytes follow the engine's
+# defaults instead of being hand-edited: magic, bpm, matrix, four strips,
+# then the struct's two tail-padding bytes.
+def _defaults() -> bytes:
+    out = bytearray(struct.pack("<IH", 0x4E494D31, 100))
+    for i in range(4):                     # matrix[from][to]
+        for c in range(4):
+            out += struct.pack("<b", 84 if i == c else 18)
+    # (fxtype in slot 1, its four parameters): RODENT, DLY1, SUBFUZZ, empty
+    strips = [(5, (80, -10, -10, 20)), (20, (40, 90, 96, 0)),
+              (18, (80, 0, -8, 60)), (0, (0, 0, 0, 0))]
+    for c, (fxtype, p) in enumerate(strips):
+        out += struct.pack("<6b", 32, 0, 0, 0, 16, c * 84 - 126)   # gain..pan
+        out += struct.pack("<B", 0)                                # mute
+        out += bytes([fxtype, 0, 0, 0])
+        out += struct.pack("<4b", *p) + bytes(12)
+        out += bytes(4)                                            # bypass
+    out += bytes(2)                                                # tail padding
+    assert len(out) == 148, len(out)
+    return bytes(out)
+
+
+DATA = _defaults()
 
 
 def frame(body: bytes) -> str:

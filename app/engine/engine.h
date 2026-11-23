@@ -14,8 +14,20 @@
 #define NIMB_Q11_MAX   2047
 #define NIMB_Q11_MIN   (-2048)
 
-/* E1 test effects.  E2 replaces these with the full 68-effect catalogue. */
-enum { NIMB_FX_NONE = 0, NIMB_FX_LP1, NIMB_FX_DLY, NIMB_FX_N };
+/* E2 catalogue, first slice: the eighteen drive, fuzz and preamp models.
+ * The other groups (wah/EQ, modulation, delay, reverb, pitch, utility) are
+ * added here as they land, so the UI never cycles a silent placeholder. */
+enum {
+    NIMB_FX_NONE = 0,
+    /* drive, fuzz and preamp: 18 */
+    NIMB_FX_CLEAN, NIMB_FX_TREBLE, NIMB_FX_SCREAMER, NIMB_FX_KLON,
+    NIMB_FX_RODENT, NIMB_FX_DS1, NIMB_FX_DISTP, NIMB_FX_OD250, NIMB_FX_OCD,
+    NIMB_FX_HM1, NIMB_FX_CHAINSAW, NIMB_FX_METAL, NIMB_FX_BROWN, NIMB_FX_VH4,
+    NIMB_FX_MUFF, NIMB_FX_FACE, NIMB_FX_BENDER, NIMB_FX_SUBFUZZ,
+    /* the E1 insert types, kept until the filter and delay groups land */
+    NIMB_FX_LP1, NIMB_FX_DLY,
+    NIMB_FX_N
+};
 
 #define NIMB_SETTINGS_MAGIC 0x4E494D31u   /* "NIM1" */
 
@@ -40,6 +52,11 @@ void nimb_engine_tap(uint32_t ms);
 void nimb_engine_inject(uint32_t ch, uint32_t vel);
 void nimb_engine_toggle_mute(uint32_t ch);
 void nimb_engine_render(int32_t *lr, uint32_t n, uint32_t master_q12);
+
+/* the effect catalogue, for the UI */
+const char *nimb_fx_name(uint8_t type);
+const char *nimb_fx_param_name(uint8_t type, uint32_t i);   /* "" when unused */
+void nimb_fx_defaults(uint8_t type, int8_t p[4]);
 
 uint32_t nimb_engine_bpm(void);
 uint32_t nimb_engine_watchdog(void);       /* non-finite events since boot */

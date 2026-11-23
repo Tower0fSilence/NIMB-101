@@ -11,14 +11,21 @@ function setStatus(text) { $("status").textContent = text; }
 
 function applyPatch(name)
 {
+  const clear = () => {
+    for (let c = 0; c < 4; c++) for (let s = 0; s < 4; s++) api.fx(c, s, 0, 0, 0, 0, 0, 0);
+  };
   if (name === "none") {
-    for (let c = 0; c < 4; c++) for (let s = 0; s < 4; s++) api.fx(c, s, 0, 0, 0, 0, 0);
+    clear();
   } else if (name === "delay") {
-    for (let c = 0; c < 4; c++) for (let s = 0; s < 4; s++) api.fx(c, s, 0, 0, 0, 0, 0);
-    api.fx(1, 0, 2, 40, 90, 96, 0);
+    clear();
+    api.fx(1, 0, 20, 40, 90, 96, 0, 0);
   } else if (name === "filter") {
-    for (let c = 0; c < 4; c++) for (let s = 0; s < 4; s++) api.fx(c, s, 0, 0, 0, 0, 0);
-    api.fx(0, 0, 1, 80, 0, 0, 0);
+    clear();
+    api.fx(0, 0, 19, 80, 0, 0, 0, 0);
+  } else if (name === "dirt") {
+    clear();
+    api.fx(0, 0, 5, 80, -10, -10, 20, 0);   /* RODENT */
+    api.fx(2, 0, 18, 80, 0, -8, 60, 0);     /* SUBFUZZ, with its sub octave */
   }
   api.apply();
 }
@@ -107,7 +114,7 @@ createModule().then((m) => {
   api = {
     init: m.cwrap("nimb_offline_init", null, []),
     apply: m.cwrap("nimb_offline_apply", null, []),
-    fx: m.cwrap("nimb_offline_patch", null, ["number", "number", "number", "number", "number", "number", "number"]),
+    fx: m.cwrap("nimb_offline_patch", null, ["number", "number", "number", "number", "number", "number", "number", "number"]),
     inject: m.cwrap("nimb_offline_inject", null, ["number", "number"]),
     render: m.cwrap("nimb_offline_render", null, ["number", "number"]),
     block: m.cwrap("nimb_offline_block", "number", []),

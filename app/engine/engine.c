@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0
- * NIMB-101 feedback engine, phase E1.
+ * NIMB-101 feedback engine, phase E2.
  *
  * Format contract
  * ---------------
@@ -55,6 +55,27 @@ static float          dc_x[NIMB_CH][2], dc_y[NIMB_CH][2];
 static float          fx_z[NIMB_CH][NIMB_SLOTS];
 static float          fx_a[NIMB_CH][NIMB_SLOTS];
 static nimb_fx_state_t fx[NIMB_CH][NIMB_SLOTS];
+
+/* The dirt models share five topologies; every channel and slot keeps its own
+ * filters and sub-octave divider, so the same model can appear four times per
+ * strip without sharing a state byte. */
+typedef struct {
+    float drive, level, bias, limit;
+    float hp_a, lp_a, tone_a;
+    float mix;                      /* fuzz tone tilt, or the sub-octave amount */
+    uint8_t topo;
+} nimb_dirt_cfg_t;
+
+typedef struct {
+    float hp, lp, tone;             /* one-pole states */
+    float sub_lp, sub_prev, env;    /* the sub-octave tracker */
+    int8_t sub_flip;
+} nimb_dirt_state_t;
+
+static nimb_dirt_cfg_t   dcfg[NIMB_CH][NIMB_SLOTS];
+static nimb_dirt_state_t dst[NIMB_CH][NIMB_SLOTS];
+static nimb_bq           dirt_eq[NIMB_CH][NIMB_SLOTS];
+
 static float          inj_env[NIMB_CH];
 static volatile uint8_t inj_pending[NIMB_CH];
 static float          ingain[NIMB_CH], outgain[NIMB_CH];
@@ -257,7 +278,7 @@ static float bq_run(nimb_bq *b, float x)
     return y;
 }
 
-static void bq_lowshelf(nimb_bq *b, float fc, float db)
+static void bq_lowshelf_calc(nimb_bq *b, float fc, float db)
 {
     float A = fm_db2lin(db * 0.5f), w = FM_TWO_PI * fc / (float)NIMB_RATE;
     float cw = fm_cosf(w), sw = fm_sinf(w);
@@ -271,10 +292,15 @@ static void bq_lowshelf(nimb_bq *b, float fc, float db)
     float a2 = (A + 1.0f) + (A - 1.0f) * cw - t;
     b->b0 = b0 / a0; b->b1 = b1 / a0; b->b2 = b2 / a0;
     b->a1 = a1 / a0; b->a2 = a2 / a0;
+}
+
+static void bq_lowshelf(nimb_bq *b, float fc, float db)
+{
+    bq_lowshelf_calc(b, fc, db);
     b->z1 = b->z2 = 0.0f;
 }
 
-static void bq_peak(nimb_bq *b, float fc, float db)
+static void bq_peak_calc(nimb_bq *b, float fc, float db)
 {
     float A = fm_db2lin(db * 0.5f), w = FM_TWO_PI * fc / (float)NIMB_RATE;
     float al = fm_sinf(w) / (2.0f * 0.8f), cw = fm_cosf(w);
@@ -282,6 +308,18 @@ static void bq_peak(nimb_bq *b, float fc, float db)
     float a0 = 1.0f + al / A, a1 = -2.0f * cw, a2 = 1.0f - al / A;
     b->b0 = b0 / a0; b->b1 = b1 / a0; b->b2 = b2 / a0;
     b->a1 = a1 / a0; b->a2 = a2 / a0;
+}
+
+static void bq_peak(nimb_bq *b, float fc, float db)
+{
+    bq_peak_calc(b, fc, db);
+    b->z1 = b->z2 = 0.0f;
+}
+
+static void bq_flat(nimb_bq *b)
+{
+    b->b0 = 1.0f;
+    b->b1 = b->b2 = b->a1 = b->a2 = 0.0f;
     b->z1 = b->z2 = 0.0f;
 }
 
@@ -300,6 +338,238 @@ static void bq_highshelf(nimb_bq *b, float fc, float db)
     b->b0 = b0 / a0; b->b1 = b1 / a0; b->b2 = b2 / a0;
     b->a1 = a1 / a0; b->a2 = a2 / a0;
     b->z1 = b->z2 = 0.0f;
+}
+
+/* -------------------------------------------------------------- catalogue --- */
+
+enum { TOPO_NONE, TOPO_CLEAN, TOPO_TREBLE, TOPO_SOFT, TOPO_HARD, TOPO_FUZZ, TOPO_SUB,
+       TOPO_LP, TOPO_DLY };
+
+typedef struct {
+    const char *name;
+    const char *pn[4];              /* knob names, "" when the slot is unused */
+    int8_t      pd[4];              /* defaults, -127..127 */
+    uint8_t     topo;
+    uint8_t     tap;                /* 1: this effect can use the tapped tempo */
+    float       gain;               /* drive at the middle of K1 */
+    float       hp;                 /* pre-clip high-pass, Hz (0: none) */
+    float       lp;                 /* clipping-stage low-pass, Hz */
+    float       limit;              /* hard-clip level, 0..1 */
+    float       mid;                /* fixed mid lift/scoop, dB */
+    float       bias;               /* fixed asymmetry, 0..1 */
+} nimb_fx_info_t;
+
+static const nimb_fx_info_t FX_INFO[NIMB_FX_N] = {
+    [NIMB_FX_NONE] = { .name = "NONE", .topo = TOPO_NONE },
+
+    [NIMB_FX_CLEAN] = { .name = "CLEAN", .pn = {"GAIN", "TONE", "LEVEL", "BODY"},
+        .pd = {48, 0, 0, 0}, .topo = TOPO_CLEAN, .gain = 1.6f, .lp = 9000.0f, .limit = 1.0f },
+    [NIMB_FX_TREBLE] = { .name = "TREBLE", .pn = {"GAIN", "TONE", "LEVEL", "BODY"},
+        .pd = {40, 30, 0, 0}, .topo = TOPO_TREBLE, .gain = 2.5f, .hp = 1400.0f,
+        .lp = 9000.0f, .limit = 1.0f },
+
+    [NIMB_FX_SCREAMER] = { .name = "SCREAMER", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
+        .pd = {72, 0, -6, 0}, .topo = TOPO_SOFT, .gain = 4.0f, .hp = 720.0f,
+        .lp = 4500.0f, .limit = 1.0f, .mid = 6.0f, .bias = 0.10f },
+    [NIMB_FX_KLON] = { .name = "KLON", .pn = {"GAIN", "TONE", "LEVEL", "BITE"},
+        .pd = {60, 0, 0, 0}, .topo = TOPO_SOFT, .gain = 3.0f, .hp = 400.0f,
+        .lp = 7000.0f, .limit = 1.0f, .mid = 3.0f, .bias = 0.05f },
+    [NIMB_FX_OCD] = { .name = "OCD", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
+        .pd = {70, 6, -6, 10}, .topo = TOPO_SOFT, .gain = 5.0f, .hp = 250.0f,
+        .lp = 6000.0f, .limit = 1.0f, .mid = 2.0f, .bias = 0.05f },
+    [NIMB_FX_OD250] = { .name = "OD250", .pn = {"DRIVE", "TONE", "LEVEL", "GRIT"},
+        .pd = {68, 0, -6, 0}, .topo = TOPO_SOFT, .gain = 6.0f, .hp = 120.0f,
+        .lp = 5000.0f, .limit = 1.0f },
+    [NIMB_FX_DISTP] = { .name = "DIST+", .pn = {"DIST", "TONE", "LEVEL", "GRIT"},
+        .pd = {76, 0, -10, 0}, .topo = TOPO_SOFT, .gain = 8.0f, .hp = 160.0f,
+        .lp = 4500.0f, .limit = 0.95f },
+
+    [NIMB_FX_RODENT] = { .name = "RODENT", .pn = {"DIST", "FILTER", "LEVEL", "GRIT"},
+        .pd = {80, -10, -10, 20}, .topo = TOPO_HARD, .gain = 12.0f, .hp = 120.0f,
+        .lp = 4200.0f, .limit = 0.90f, .mid = 2.0f },
+    [NIMB_FX_DS1] = { .name = "DS1", .pn = {"DIST", "TONE", "LEVEL", "GRIT"},
+        .pd = {70, 0, -8, 10}, .topo = TOPO_HARD, .gain = 10.0f, .hp = 180.0f,
+        .lp = 5500.0f, .limit = 0.95f },
+    [NIMB_FX_HM1] = { .name = "HM1", .pn = {"DIST", "TONE", "LEVEL", "MID"},
+        .pd = {80, 10, -10, 30}, .topo = TOPO_HARD, .gain = 14.0f, .hp = 200.0f,
+        .lp = 3800.0f, .limit = 0.85f, .mid = 8.0f },
+    [NIMB_FX_CHAINSAW] = { .name = "CHAINSAW", .pn = {"DIST", "TONE", "LEVEL", "MID"},
+        .pd = {86, 20, -12, 40}, .topo = TOPO_HARD, .gain = 18.0f, .hp = 250.0f,
+        .lp = 3400.0f, .limit = 0.80f, .mid = 10.0f },
+    [NIMB_FX_METAL] = { .name = "METAL", .pn = {"DIST", "TONE", "LEVEL", "MID"},
+        .pd = {82, 0, -12, 20}, .topo = TOPO_HARD, .gain = 16.0f, .hp = 300.0f,
+        .lp = 5000.0f, .limit = 0.85f, .mid = -10.0f },
+    [NIMB_FX_BROWN] = { .name = "BROWN", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
+        .pd = {70, 0, -8, 20}, .topo = TOPO_HARD, .gain = 15.0f, .hp = 160.0f,
+        .lp = 4500.0f, .limit = 0.90f, .mid = 4.0f },
+    [NIMB_FX_VH4] = { .name = "VH4", .pn = {"DRIVE", "TONE", "LEVEL", "BITE"},
+        .pd = {74, 0, -10, 16}, .topo = TOPO_HARD, .gain = 17.0f, .hp = 140.0f,
+        .lp = 4000.0f, .limit = 0.90f, .mid = 2.0f },
+
+    [NIMB_FX_MUFF] = { .name = "MUFF", .pn = {"SUSTAIN", "TONE", "LEVEL", "BIAS"},
+        .pd = {76, 0, -8, 30}, .topo = TOPO_FUZZ, .gain = 8.0f, .hp = 60.0f,
+        .lp = 3000.0f, .limit = 1.0f, .bias = 0.05f },
+    [NIMB_FX_FACE] = { .name = "FACE", .pn = {"FUZZ", "TONE", "LEVEL", "BIAS"},
+        .pd = {70, 0, -10, 40}, .topo = TOPO_FUZZ, .gain = 10.0f, .hp = 40.0f,
+        .lp = 2500.0f, .limit = 1.0f, .mid = 2.0f, .bias = 0.15f },
+    [NIMB_FX_BENDER] = { .name = "BENDER", .pn = {"FUZZ", "TONE", "LEVEL", "BIAS"},
+        .pd = {74, 0, -10, 30}, .topo = TOPO_FUZZ, .gain = 11.0f, .hp = 100.0f,
+        .lp = 2800.0f, .limit = 1.0f, .mid = 4.0f, .bias = 0.10f },
+    [NIMB_FX_SUBFUZZ] = { .name = "SUBFUZZ", .pn = {"FUZZ", "TONE", "LEVEL", "SUB"},
+        .pd = {80, 0, -8, 60}, .topo = TOPO_SUB, .gain = 9.0f, .hp = 70.0f,
+        .lp = 2600.0f, .limit = 1.0f, .bias = 0.02f },
+
+    [NIMB_FX_LP1] = { .name = "LP1", .pn = {"CUT", "", "", ""},
+        .pd = {80, 0, 0, 0}, .topo = TOPO_LP },
+    [NIMB_FX_DLY] = { .name = "DLY1", .pn = {"TIME", "FB", "MIX", ""},
+        .pd = {40, 90, 96, 0}, .topo = TOPO_DLY },
+};
+
+static const nimb_fx_info_t *info_of(uint8_t type)
+{
+    return type < NIMB_FX_N ? &FX_INFO[type] : &FX_INFO[NIMB_FX_NONE];
+}
+
+const char *nimb_fx_name(uint8_t type) { return info_of(type)->name; }
+
+const char *nimb_fx_param_name(uint8_t type, uint32_t i)
+{
+    return i < 4u ? info_of(type)->pn[i] : "";
+}
+
+void nimb_fx_defaults(uint8_t type, int8_t p[4])
+{
+    uint32_t i;
+    const nimb_fx_info_t *f = info_of(type);
+    for (i = 0; i < 4u; i++) p[i] = f->pd[i];
+}
+
+/* --------------------------------------------------------------- dirt DSP --- */
+
+static float op1(float *z, float a, float x)
+{
+    *z += a * (x - *z);
+    return *z;
+}
+
+static float op1_a(float fc)
+{
+    if (fc <= 0.0f) return 0.000001f;
+    if (fc >= (float)NIMB_RATE * 0.45f) return 1.0f;
+    return 1.0f - fm_expf(-FM_TWO_PI * fc / (float)NIMB_RATE);
+}
+
+static void dirt_config(uint32_t c, uint32_t s, uint8_t type, const int8_t p[4])
+{
+    const nimb_fx_info_t *f = info_of(type);
+    nimb_dirt_cfg_t *g = &dcfg[c][s];
+    float u0 = ((float)p[0] + 127.0f) / 254.0f;
+    float u1 = ((float)p[1] + 127.0f) / 254.0f;
+    float u3 = ((float)p[3] + 127.0f) / 254.0f;
+    float fc;
+
+    g->topo  = f->topo;
+    g->drive = f->gain * fm_exp2f((u0 - 0.5f) * 4.0f);
+    g->level = fm_db2lin((float)p[2] * 0.12f);
+    g->limit = f->limit;
+    g->bias  = f->bias;
+    g->hp_a  = op1_a(f->hp);
+    g->lp_a  = op1_a(f->lp > 0.0f ? f->lp : 12000.0f);
+    fc = 350.0f * fm_exp2f(u1 * 4.2f);
+    if (fc > 7200.0f) fc = 7200.0f;
+    g->tone_a = op1_a(fc);
+    g->mix = u1;
+    if (f->topo == TOPO_FUZZ) g->bias += (u3 - 0.5f) * 0.40f;
+    if (f->topo == TOPO_SUB)  g->mix = u3;
+
+    switch (f->topo) {
+    case TOPO_CLEAN:
+    case TOPO_TREBLE:
+        bq_lowshelf_calc(&dirt_eq[c][s], 250.0f, (u3 - 0.5f) * 20.0f);
+        break;
+    case TOPO_SOFT:
+        bq_peak_calc(&dirt_eq[c][s], 2000.0f, (u3 - 0.5f) * 18.0f);
+        break;
+    case TOPO_HARD:
+        bq_peak_calc(&dirt_eq[c][s], 800.0f, f->mid + (u3 - 0.5f) * 18.0f);
+        break;
+    default:
+        bq_flat(&dirt_eq[c][s]);
+        break;
+    }
+}
+
+static float dirt_process(uint32_t c, uint32_t s, float x)
+{
+    nimb_dirt_cfg_t *g = &dcfg[c][s];
+    nimb_dirt_state_t *d = &dst[c][s];
+    float y;
+
+    switch (g->topo) {
+    case TOPO_CLEAN:
+        y = softclip(x * g->drive);
+        y = op1(&d->tone, g->tone_a, y);
+        break;
+    case TOPO_TREBLE:
+        y = x - op1(&d->hp, g->hp_a, x);
+        y = softclip(y * g->drive);
+        y = op1(&d->tone, g->tone_a, y);
+        break;
+    case TOPO_SOFT:
+        y = x - op1(&d->hp, g->hp_a, x);
+        y *= g->drive;
+        y = softclip(y + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
+        y = op1(&d->lp, g->lp_a, y);
+        y = op1(&d->tone, g->tone_a, y);
+        break;
+    case TOPO_HARD:
+        y = x - op1(&d->hp, g->hp_a, x);
+        y *= g->drive;
+        {
+            float lim = g->limit * (float)NIMB_Q11_MAX;
+            if (y > lim) y = lim;
+            else if (y < -lim) y = -lim;
+        }
+        y = op1(&d->lp, g->lp_a, y);
+        y = op1(&d->tone, g->tone_a, y);
+        break;
+    case TOPO_FUZZ:
+        y = x * g->drive;
+        y = softclip(y + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
+        y = softclip(y * 2.0f);
+        y = op1(&d->lp, g->lp_a, y);
+        {
+            float lo = op1(&d->tone, g->tone_a, y);
+            y = y * g->mix + lo * (1.0f - g->mix);
+        }
+        break;
+    case TOPO_SUB:
+        y = softclip(x * g->drive);
+        y = op1(&d->lp, g->lp_a, y);
+        {
+            float track = op1(&d->sub_lp, 0.35f, y);
+            float hyst = 80.0f;                     /* ~4% of full scale */
+            if (d->sub_prev < 0.0f && track >= hyst)
+                d->sub_flip = (int8_t)-d->sub_flip;
+            else if (d->sub_prev > 0.0f && track <= -hyst)
+                d->sub_flip = (int8_t)-d->sub_flip;
+            d->sub_prev = track;
+            {
+                float a = track < 0.0f ? -track : track;
+                float k = a > d->env ? 0.05f : 0.0005f;
+                d->env += k * (a - d->env);
+            }
+            {
+                float sub = (float)d->sub_flip * d->env;
+                y = y * (1.0f - 0.6f * g->mix) + sub * g->mix;
+            }
+        }
+        break;
+    default:
+        return x;
+    }
+    y = bq_run(&dirt_eq[c][s], y);
+    return y * g->level;
 }
 
 /* --------------------------------------------------------------- settings --- */
@@ -327,14 +597,14 @@ void nimb_engine_defaults(nimb_settings_t *s)
                 s->ch[c].fxparam[sidx][i] = 0;
         }
     }
-    /* two audible test inserts: a filter in slot 1 and a packed 12-bit delay
-     * in slot 2.  E2 replaces these ids with the real 68-effect palette. */
-    s->ch[0].fxtype[0] = NIMB_FX_LP1;
-    s->ch[0].fxparam[0][0] = 80;
+    /* Three audible inserts for the first boot: a hard-clipping dirt model, a
+     * packed 12-bit delay, and the sub-octave fuzz in the third strip. */
+    s->ch[0].fxtype[0] = NIMB_FX_RODENT;
+    nimb_fx_defaults(NIMB_FX_RODENT, s->ch[0].fxparam[0]);
     s->ch[1].fxtype[0] = NIMB_FX_DLY;
-    s->ch[1].fxparam[0][0] = 40;
-    s->ch[1].fxparam[0][1] = 90;
-    s->ch[1].fxparam[0][2] = 96;
+    nimb_fx_defaults(NIMB_FX_DLY, s->ch[1].fxparam[0]);
+    s->ch[2].fxtype[0] = NIMB_FX_SUBFUZZ;
+    nimb_fx_defaults(NIMB_FX_SUBFUZZ, s->ch[2].fxparam[0]);
 }
 
 int nimb_engine_valid(const nimb_settings_t *s)
@@ -387,10 +657,16 @@ void nimb_engine_apply(const nimb_settings_t *s)
                 fx[c][sidx].len = 0;
                 fx[c][sidx].w = 0;
             }
-            if ((s->ch[c].bypass[sidx] && !cfg.ch[c].bypass[sidx]) ||
-                want != cfg.ch[c].fxtype[sidx] ||
-                memcmp(s->ch[c].fxparam[sidx], cfg.ch[c].fxparam[sidx], 4))
-                fx_z[c][sidx] = 0.0f;                  /* private state, reset on change */
+            if (want >= NIMB_FX_CLEAN && want < NIMB_FX_LP1)
+                dirt_config(c, sidx, want, s->ch[c].fxparam[sidx]);
+            if (want != cfg.ch[c].fxtype[sidx] ||
+                (s->ch[c].bypass[sidx] && !cfg.ch[c].bypass[sidx])) {
+                fx_z[c][sidx] = 0.0f;                  /* private state, reset on a change of insert */
+                dst[c][sidx].hp = dst[c][sidx].lp = dst[c][sidx].tone = 0.0f;
+                dst[c][sidx].sub_lp = dst[c][sidx].sub_prev = dst[c][sidx].env = 0.0f;
+                dst[c][sidx].sub_flip = 1;
+                dirt_eq[c][sidx].z1 = dirt_eq[c][sidx].z2 = 0.0f;
+            }
         }
 
         ingain[c] = fm_db2lin((float)s->ch[c].gain * 0.125f);
@@ -431,6 +707,12 @@ void nimb_engine_reset(void)
     memset(dc_x, 0, sizeof dc_x);
     memset(dc_y, 0, sizeof dc_y);
     memset(fx_z, 0, sizeof fx_z);
+    memset(dst, 0, sizeof dst);
+    for (c = 0; c < NIMB_CH; c++)
+        for (i = 0; i < NIMB_SLOTS; i++) {
+            dst[c][i].sub_flip = 1;
+            dirt_eq[c][i].z1 = dirt_eq[c][i].z2 = 0.0f;
+        }
     memset(inj_env, 0, sizeof inj_env);
     memset(inj_pending, 0, sizeof inj_pending);
     memset(hist_l, 0, sizeof hist_l);
@@ -536,6 +818,8 @@ static void internal_tick(void)
                     x = q11_quant(fx_z[c][sidx]);
                 } else if (type == NIMB_FX_DLY) {
                     x = delay_process(&fx[c][sidx], x);
+                } else if (type < NIMB_FX_LP1) {
+                    x = q11_quant(dirt_process(c, sidx, (float)x));
                 }
             }
             ol = (float)x * outgain[c] * spread_l[c];

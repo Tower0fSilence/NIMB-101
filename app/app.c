@@ -16,7 +16,6 @@ static uint8_t set_dirty;
 static const char *const BTN_NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ",
                                          "PLAY", "REC", "CH-", "CH+"};
 static const char *const ENC_NAME[NE] = {"SELECT", "ALGO", "PRESET", "K1", "K2", "K3", "K4"};
-static const char *const FX_NAME[NIMB_FX_N] = {"NONE", "LP1", "DLY1"};
 
 /* --------------------------------------------------------------------- UI --- */
 static struct {
@@ -27,6 +26,10 @@ static struct {
     int32_t last_key;
     int32_t ch, slot;                    /* selected strip and effect slot */
     uint32_t rec_t;
+    uint32_t edit_t;                     /* when EDIT went down */
+    uint8_t edit_held;
+    uint8_t pmode;                       /* K1..K4 edit the selected effect */
+    uint8_t hold;                        /* key strikes are ignored */
     int32_t turns[NE];
     uint32_t turned_at[NE];
     uint8_t inj_flash[NIMB_CH];
@@ -84,13 +87,11 @@ static void speak(void)
     if (ann_on() && ann_where()) {
         t[0] = 0;
         text_cat(t, APP_NAME ". BOARD. ");
-        int_text((int32_t)nimb_engine_bpm(), n);
-        text_cat(t, "TEMPO "); text_cat(t, n);
         for (uint32_t c = 0; c < NIMB_CH; c++) {
             text_cat(t, ". "); ch_text(c, n); text_cat(t, n);
             text_cat(t, set.ch[c].mute ? " MUTED" : " LIVE");
             text_cat(t, " FX ");
-            text_cat(t, FX_NAME[set.ch[c].fxtype[ui.slot < NIMB_SLOTS ? ui.slot : 0u]]);
+            text_cat(t, nimb_fx_name(set.ch[c].fxtype[ui.slot < NIMB_SLOTS ? ui.slot : 0u]));
         }
         ann_say(t, 0, ANN_NOW);
     }
@@ -154,6 +155,7 @@ static void change_ch(int32_t d)
 {
     char b[4];
     ui.ch = (ui.ch + d + (int32_t)NIMB_CH) % (int32_t)NIMB_CH;
+    ui.pmode = 0;
     b[0] = (char)('1' + ui.ch);
     b[1] = 0;
     app_say("CHANNEL", b);
@@ -163,6 +165,7 @@ static void change_slot(int32_t d)
 {
     char b[2];
     ui.slot = (ui.slot + d + (int32_t)NIMB_SLOTS) % (int32_t)NIMB_SLOTS;
+    ui.pmode = 0;
     b[0] = (char)('1' + ui.slot);
     b[1] = 0;
     app_say("SLOT", b);
@@ -173,8 +176,9 @@ static void change_fx(int32_t d)
     int32_t t = (int32_t)set.ch[ui.ch].fxtype[ui.slot];
     t = (t + d + (int32_t)NIMB_FX_N) % (int32_t)NIMB_FX_N;
     set.ch[ui.ch].fxtype[ui.slot] = (uint8_t)t;
+    nimb_fx_defaults((uint8_t)t, set.ch[ui.ch].fxparam[ui.slot]);
     settings_apply();
-    app_say(FX_NAME[t], "");
+    app_say(nimb_fx_name((uint8_t)t), "");
 }
 
 static void change_param(int32_t enc, int32_t d)
@@ -183,6 +187,17 @@ static void change_param(int32_t enc, int32_t d)
     int32_t i = enc - EN_K1;
     int8_t *p;
     if (i < 0 || i > 3) return;
+    if (ui.pmode) {
+        p = &set.ch[ui.ch].fxparam[ui.slot][i];
+        *p = (int8_t)clamp((int32_t)*p + d, -127, 127);
+        settings_apply();
+        {
+            char b[8];
+            int_text(*p, b);
+            app_say(nimb_fx_param_name(set.ch[ui.ch].fxtype[ui.slot], (uint32_t)i), b);
+        }
+        return;
+    }
     i = map[i];
     p = i == 0 ? &set.ch[ui.ch].gain : i == 1 ? &set.ch[ui.ch].low :
         i == 2 ? &set.ch[ui.ch].mid : &set.ch[ui.ch].high;
@@ -223,7 +238,7 @@ static void input(void)
             ui.last_key = (int32_t)k;
             if (k < 8u && (k & 4u)) {
                 toggle_mute(c);
-            } else {
+            } else if (!ui.hold) {
                 nimb_engine_inject(c, v);
                 ui.inj_flash[c] = 1;
                 {
@@ -241,28 +256,46 @@ static void input(void)
     }
     for (k = 0; k < NB; k++) {
         uint32_t bit = 1u << k;
-        if (!(btn & bit) || (ui.btn & bit)) continue;
-        if (k == B_SAVE) settings_save();
-        else if (k == B_SEL) change_ch(1);
-        else if (k == B_LFO) change_ch(-1);
-        else if (k == B_FX) change_slot(1);
-        else if (k == B_ENV) change_slot(-1);
-        else if (k == B_EDIT) {
-            set.ch[ui.ch].bypass[ui.slot] ^= 1u;
-            settings_apply();
-            app_say(set.ch[ui.ch].bypass[ui.slot] ? "BYPASS" : "INSERT", FX_NAME[set.ch[ui.ch].fxtype[ui.slot]]);
-        } else if (k == B_GLO) toggle_mute((uint32_t)ui.ch);
-        else if (k == B_HOME) { nimb_engine_reset(); app_say("RESET", ""); }
-        else if (k == B_REC) {
-            nimb_engine_tap(plat_ms());
-            set.bpm = (uint16_t)nimb_engine_bpm();
-            set_dirty = 1;
-            {
-                char b[8]; int_text(set.bpm, b); app_say("TEMPO", b);
+        if ((btn & bit) && !(ui.btn & bit)) {
+            if (k == B_EDIT) {
+                ui.edit_t = plat_ms();          /* bypass or the parameter page, on release */
+                ui.edit_held = 1;
+            } else if (k == B_SAVE) settings_save();
+            else if (k == B_SEL) change_ch(1);
+            else if (k == B_LFO) change_ch(-1);
+            else if (k == B_FX) change_slot(1);
+            else if (k == B_ENV) change_slot(-1);
+            else if (k == B_GLO) toggle_mute((uint32_t)ui.ch);
+            else if (k == B_HOME) { nimb_engine_reset(); app_say("RESET", ""); }
+            else if (k == B_ARP) {
+                nimb_engine_tap(plat_ms());
+                set.bpm = (uint16_t)nimb_engine_bpm();
+                set_dirty = 1;
+                {
+                    char b[8]; int_text(set.bpm, b); app_say("TEMPO", b);
+                }
+            } else if (k == B_REC) {
+                ui.hold ^= 1u;
+                app_say("HOLD", ui.hold ? "ON" : "OFF");
+            } else if (k == B_OCTDN) change_fx(-1);
+            else if (k == B_OCTUP) change_fx(1);
+            else app_say("BUTTON", BTN_NAME[k]);
+        } else if (!(btn & bit) && (ui.btn & bit)) {
+            if (k == B_EDIT && ui.edit_held) {
+                ui.edit_held = 0;
+                if (plat_ms() - ui.edit_t >= 600u) {
+                    ui.pmode ^= 1u;
+                    app_say("PARAM", ui.pmode ?
+                        nimb_fx_name(set.ch[ui.ch].fxtype[ui.slot]) : "OFF");
+                    ui.redraw = 1;
+                } else {
+                    set.ch[ui.ch].bypass[ui.slot] ^= 1u;
+                    settings_apply();
+                    app_say(set.ch[ui.ch].bypass[ui.slot] ? "BYPASS" : "INSERT",
+                            nimb_fx_name(set.ch[ui.ch].fxtype[ui.slot]));
+                }
             }
-        } else if (k == B_OCTDN) change_fx(-1);
-        else if (k == B_OCTUP) change_fx(1);
-        else app_say("BUTTON", BTN_NAME[k]);
+        }
     }
     for (k = 0; k < NE; k++) {
         if ((e = plat_enc((int)k)) == 0) continue;
@@ -277,7 +310,7 @@ static void input(void)
     ui.keys = keys;
     ui.btn = btn;
     plat_glow(1);
-    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u), keys);
+    plat_leds(btn | (set_dirty ? 1u << B_SAVE : 0u) | (ui.hold ? 1u << B_REC : 0u), keys);
 }
 
 void app_input_only(void) { input(); }
@@ -305,18 +338,26 @@ static void band_begin(void) { cv_begin(240, 48, C_BLACK); }
 static void header_band(uint32_t now)
 {
     char t[32], n[8];
-    cv_text(6, 1, &FONT_M, APP_NAME, C_HI);
-    int_text((int32_t)nimb_engine_bpm(), n);
-    t[0] = 0;
-    putn(t, "BPM ", 32);
-    putn(t, n, 32);
-    cv_text(140, 1, &FONT_M, t, C_AMB);
+
+    if (ui.pmode) {
+        t[0] = 0;
+        putn(t, "PARAM ", 24);
+        putn(t, nimb_fx_name(set.ch[ui.ch].fxtype[ui.slot]), 24);
+        cv_text(6, 1, &FONT_M, t, C_HI);
+    } else if (now < ui.msg_until && ui.msg[0][0]) {
+        cv_text(6, 1, &FONT_M, ui.msg[0], C_HI);
+    } else {
+        cv_text(6, 1, &FONT_M, "BOARD", C_HI);
+    }
     if (set_dirty) cv_rect(230, 6, 4, 4, C_HI);
     cv_rect(4, 28, 232, 1, C_LINE);
+
     t[0] = 0;
-    if (now < ui.msg_until) {
+    if (now < ui.msg_until && !ui.pmode && ui.msg[1][0]) {
+        putn(t, ui.msg[1], 28);
+    } else if (now < ui.msg_until && ui.msg[0][0]) {
         putn(t, ui.msg[0], 28);
-        if (ui.msg[1][0] && strlen(t) < 26) {
+        if (ui.msg[1][0]) {
             putn(t, " ", 28);
             putn(t, ui.msg[1], 28);
         }
@@ -388,8 +429,25 @@ static void matrix_band(void)
 static void detail_band(void)
 {
     char t[32], n[8];
+    uint8_t type = set.ch[ui.ch].fxtype[ui.slot];
     uint8_t byp = set.ch[ui.ch].bypass[ui.slot];
-    cv_text(6, 1, &FONT_M, FX_NAME[set.ch[ui.ch].fxtype[ui.slot]], C_HI);
+
+    if (ui.pmode) {
+        uint32_t i;
+        for (i = 0; i < 4u; i++) {
+            const char *pn = nimb_fx_param_name(type, i);
+            int32_t x, y;
+            if (!pn[0]) continue;
+            x = 6 + (int32_t)(i & 1u) * 118;
+            y = 2 + (int32_t)(i >> 1u) * 22;
+            cv_text(x, y, &FONT_S, pn, C_GRAY);
+            int_text(set.ch[ui.ch].fxparam[ui.slot][i], n);
+            cv_text(x + 104 - text_w(&FONT_S, n), y, &FONT_S, n, C_HI);
+        }
+        return;
+    }
+
+    cv_text(6, 1, &FONT_M, nimb_fx_name(type), C_HI);
     cv_text(150, 1, &FONT_M, byp ? "BYP" : "ON", byp ? C_DIM : C_AMB);
     t[0] = 'C';
     int_text((int32_t)ui.ch + 1, n); putn(t, n, 32);
@@ -474,6 +532,10 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "out")) *got = set.ch[ui.ch].out;
     else if (!strcmp(what, "pan")) *got = set.ch[ui.ch].pan;
     else if (!strcmp(what, "mute")) *got = set.ch[ui.ch].mute;
+    else if (!strcmp(what, "pmode")) *got = ui.pmode;
+    else if (!strcmp(what, "hold")) *got = ui.hold;
+    else if (what[0] == 'p' && what[1] >= '0' && what[1] <= '3' && !what[2])
+        *got = set.ch[ui.ch].fxparam[ui.slot][what[1] - '0'];
     else if (!strcmp(what, "bpm")) *got = nimb_engine_bpm();
     else if (!strcmp(what, "watchdog")) *got = nimb_engine_watchdog();
     else if (!strcmp(what, "mem")) *got = nimb_engine_mem_free();

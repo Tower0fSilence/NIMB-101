@@ -3,12 +3,14 @@
 #   nimb-101/build/host/nimb-101_host nimb-101/tests/basic.txt nimb-101/build/host
 wait 600
 shot boot.png
-# E1 defaults: four strips, two test inserts, no sound until a key strikes one
+# E2 defaults: four strips, dirt + delay + sub-octave fuzz, no sound until a key strikes one
 expect bpm 120
 expect ch 0
 expect slot 0
-expect fx 1
+expect fx 5
 expect bypass 0
+expect pmode 0
+expect hold 0
 expect mem >1000
 expect watchdog 0
 expect dirty 0
@@ -40,28 +42,54 @@ expect low -6
 tap SEL
 wait 30
 expect ch 1
-expect fx 2
+expect fx 20
 tap FX
 wait 30
 expect slot 1
-# PRESET picks the effect; EDIT is a true bypass of that one insert
+# PRESET picks the effect and loads its defaults; EDIT is a true bypass of that one insert
 turn PRESET 1
 wait 30
 expect fx 1
+expect p0 48
 tap EDIT
 wait 30
 expect bypass 1
 tap EDIT
 wait 30
 expect bypass 0
-# REC taps tempo (fast taps clamp to 240)
-tap REC
+# ARP taps tempo (fast taps clamp to 240); REC is HOLD and gates new strikes
+tap ARP
 wait 20
-tap REC
+tap ARP
 wait 20
-tap REC
+tap ARP
 wait 30
 expect bpm >40
+tap REC
+wait 30
+expect hold 1
+key 0 down 100
+wait 40
+key 0 up
+wait 20
+expect hold 1
+tap REC
+wait 30
+expect hold 0
+# a long EDIT press opens the selected effect's four parameters on K1..K4
+press EDIT
+wait 700
+release EDIT
+wait 40
+expect pmode 1
+turn K1 4
+wait 30
+expect p0 52
+press EDIT
+wait 700
+release EDIT
+wait 40
+expect pmode 0
 # save, reboot from the simulated flash, and find the board again
 tap SAVE
 wait 30
@@ -73,6 +101,7 @@ expect bpm 240
 expect gain 40
 expect low -6
 expect ch 0
+expect pmode 0
 expect dirty 0
 # the strike rings on: capture it and check the loop is audible and stable
 wav board.wav
@@ -88,4 +117,4 @@ listen
 wait 100
 tap ARP
 wait 30
-said BUTTON ARP
+said TEMPO

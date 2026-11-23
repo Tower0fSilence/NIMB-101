@@ -11,6 +11,16 @@ wait 1400
 shot screen-playing.png
 release FX
 key 0 up
+# the long EDIT press opens the effect parameters on K1..K4
+press EDIT
+wait 700
+release EDIT
+wait 1400
+shot screen-params.png
+press EDIT
+wait 700
+release EDIT
+wait 40
 tap SEL
 turn PRESET 1
 wait 30
