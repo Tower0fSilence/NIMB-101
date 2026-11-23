@@ -31,7 +31,9 @@ def rms(samples: Sequence[float]) -> float:
     return math.sqrt(sum(x * x for x in samples) / len(samples))
 
 
-def read_wav_mono(path: str) -> tuple[int, List[float]]:
+def read_wav_channel(path: str, channel: int = 0) -> tuple[int, List[float]]:
+    """Read one channel.  Averaging L+R is wrong for this stereo feedback board:
+    anti-phase energy can cancel and leave only hiss in the 'mono' spectrum."""
     with wave.open(path, "rb") as w:
         rate = w.getframerate()
         channels = w.getnchannels()
@@ -50,10 +52,22 @@ def read_wav_mono(path: str) -> tuple[int, List[float]]:
             v -= 0x10000
         out.append(v / 32768.0)
     if channels == 2:
-        out = [(out[2 * i] + out[2 * i + 1]) * 0.5 for i in range(count // 2)]
+        if channel == 0:
+            out = out[0::2]
+        elif channel == 1:
+            out = out[1::2]
+        elif channel == 2:
+            out = [(out[2 * i] + out[2 * i + 1]) * 0.5 for i in range(count // 2)]
+        else:
+            raise ValueError("channel must be 0 (left), 1 (right) or 2 (average)")
     elif channels != 1:
         raise ValueError(f"unsupported channel count: {channels}")
     return rate, out
+
+
+def read_wav_mono(path: str) -> tuple[int, List[float]]:
+    """Backwards-compatible name; callers that care should use read_wav_channel."""
+    return read_wav_channel(path, 0)
 
 
 def fft(a: List[complex]) -> None:
@@ -146,8 +160,15 @@ def spectrum(samples: Sequence[float], rate: int, n: int = 8192) -> Dict[str, ob
     }
 
 
-def analyse(path: str, offset: float, window: float, fft_n: int) -> Dict[str, object]:
-    rate, mono = read_wav_mono(path)
+def analyse(path: str, offset: float, window: float, fft_n: int,
+            channel: int = 0) -> Dict[str, object]:
+    rate, mono = read_wav_channel(path, min(channel, 2))
+    if channel == 3:
+        _, right = read_wav_channel(path, 1)
+        start = max(0, int(offset * rate))
+        stop = min(len(mono), int((offset + window) * rate) if window > 0 else len(mono))
+        if rms(right[start:stop]) > rms(mono[start:stop]):
+            mono = right
     total_seconds = len(mono) / rate
     start = max(0, int(offset * rate))
     stop = min(len(mono), int((offset + window) * rate) if window > 0 else len(mono))
@@ -173,9 +194,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     ap.add_argument("--window", type=float, default=1.0,
                     help="analysis window in seconds; 0 means to the end")
     ap.add_argument("--fft", type=int, default=8192, help="FFT size, power of two")
+    ap.add_argument("--channel", type=int, choices=(0, 1, 2, 3), default=0,
+                    help="0 left (default), 1 right, 2 L+R average, 3 loudest")
     ap.add_argument("--json", action="store_true", help="emit JSON only")
     args = ap.parse_args(argv)
-    result = analyse(args.wav, args.offset, args.window, args.fft)
+    result = analyse(args.wav, args.offset, args.window, args.fft, args.channel)
     if args.json:
         print(json.dumps(result, indent=2, sort_keys=True))
         return 0

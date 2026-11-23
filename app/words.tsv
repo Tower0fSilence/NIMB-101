@@ -48,6 +48,7 @@ BENDER	tone bender
 SUBFUZZ	sub octave fuzz
 LP1	one-pole low-pass filter
 DLY1	packed twelve-bit delay
+PHASE	all-pass phase shifter
 GAIN	gain
 DRIVE	drive
 DIST	distortion
@@ -63,6 +64,58 @@ BODY	body
 SUB	sub octave
 FILTER	filter
 CUT	cutoff
+RATE	sweep rate
+DEPTH	sweep depth
+RES	phase resonance
 TIME	delay time
 FB	feedback
 MIX	mix
+# NIMB2 board: the four-strip pages and their screen-reader phrases
+LOOP	channel loop-delay page
+DRIFT	drift, noise and oversampling page
+AC	mains AC preset
+HUM	mains hum drift
+OU	random-walk drift
+4X	four times oversampling
+4X CLIP	four times oversampled clippers
+SING	the loop is singing
+EDGE	the loop is at the edge of clipping
+HISS	hiss dominates the loop
+SELF	self feedback
+MIXL	left mix bus
+MIXR	right mix bus
+CHn	another channel feeds this strip
+COMB	comb spacing
+SMP	samples
+MS	milliseconds
+HZ	hertz
+DEPTH	drift depth
+RATE	drift rate
+UNIT NOISE	per-insert noise floor
+NOISE	noise floor
+PER-INSERT HISS	per-insert hiss floor
+AC PRESET	AC mains preset, fifty or sixty hertz
+HUM DRIFT	mains hum drift
+OU DRIFT	random-walk drift
+OVERSAMPLED	oversampled
+CLIPPERS	clippers
+INJ	inject strike
+IN	input
+OUT	output
+PAN	pan position
+FADER	fader
+K1	control knob one
+K2	control knob two
+K3	control knob three
+K4	control knob four
+K1G	knob one, input gain
+K2L	knob two, low band
+K3M	knob three, mid band
+K4H	knob four, high band
+LOOP TIME	loop time
+DRIFT DEPTH	drift depth
+OVERSAMPLE	oversampling
+S1	selected insert slot one
+S2	selected insert slot two
+S3	selected insert slot three
+S4	selected insert slot four

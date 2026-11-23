@@ -2,15 +2,12 @@
 
 NIMB-101 is a no-input mixing board for the M-VAVE FM-1. There is no synth
 voice: four channels feed a stereo feedback matrix, each channel has a fixed
-EQ and a chain of four effects, and the sound is what happens in the loops.
-Keys strike a channel or mute it. Everything is driven by knobs and buttons.
+resonant 3-band EQ and four effect inserts, and the sound is whatever the loops
+do with their own accumulated noise. Keys only strike or mute a channel;
+everything else is knob-driven.
 
-This is an early build. The feedback core is in place, and the effect slots
-offer the new dirt group plus the two E1 insert types: `CLEAN`, `TREBLE`,
-`SCREAMER`, `KLON`, `RODENT`, `DS1`, `DIST+`, `OD250`, `OCD`, `HM1`,
-`CHAINSAW`, `METAL`, `BROWN`, `VH4`, `MUFF`, `FACE`, `BENDER`, `SUBFUZZ`,
-`LP1` (one-pole low-pass) and `DLY1` (a packed 12-bit delay). The rest of the
-catalogue arrives in later E2 slices.
+The name appears only on the ~1 s power-on splash. There is no permanent BPM
+readout; tapping still sets the internal tempo.
 
 ![The NIMB-101 board: four strips, a feedback matrix and the selected effect slot](img/screen-ready.png "NIMB-101 at rest")
 
@@ -18,17 +15,23 @@ catalogue arrives in later E2 slices.
 
 ## The screen
 
-The screen fills all 240×240 pixels, in five bands. The header shows the last
-action in large letters (`INJECT CH2`, `BYPASS DLY1`, or `BOARD` when idle) and,
-below the rule, its detail or the free delay-memory count; a small marker
-appears while settings are unsaved. `NIMB-101` itself is shown only on the
-power-on splash. The next two bands hold one pair of channel strips each:
-channel number, input gain, four effect slots (filled slots amber, bypassed or
-empty ones dim) and the low/mid/high EQ. The selected strip has a bright border.
-Below them the 4×4 matrix shows every routing as a bar. The bottom band names
-the selected slot's effect in large letters, says whether it is on or bypassed,
-and lists channel, slot, gain, output and pan. In parameter mode it shows the
-effect's four knobs and their values instead.
+The 240×240 display is four horizontal 240×60 strips, one per channel. A
+single 240×60 canvas is drawn four times, so each strip has the same layout:
+
+- **Header:** channel number, dominant matrix source, `LIVE` / `MUTE`, a
+  transient action message, and the page name (`BOARD`, `LOOP` or `DRIFT`).
+- **Numbers:** input gain, low / mid / high EQ, output, pan. Output and pan are
+  shown but have no knob assigned in this build.
+- **Bars:** input gain and a three-bar EQ display.
+- **FX 1–4:** the model abbreviation in each slot. A frame marks bypass, a
+  filled frame marks an active insert, and the selected slot is bright.
+- **Footer:** `HISS`, `EDGE` or `SING` from the regulated loop envelope, the
+  selected effect with `BYP` when bypassed, and the current meaning of K1–K4.
+
+On the LOOP page (`PLAY`), each strip shows its loop length in samples and ms,
+its comb spacing in Hz, and a fader. On the DRIFT page (`B_SEQ`), rows are K1
+depth, K2 rate, K3 per-unit noise and K4 the 4× clipper switch. The selected
+strip has a bright border on every page.
 
 ![The parameter page: the four knobs of the selected effect](img/screen-params.png "NIMB-101 in parameter mode")
 
@@ -36,67 +39,110 @@ effect's four knobs and their values instead.
 
 | Control | What it does |
 | --- | --- |
-| Keys 1–4 | strike channel 1–4 with a short burst of noise |
+| Keys 1–4 | strike / inject channel 1–4 |
 | Keys 5–8 | toggle mute of channel 1–4 |
 | SELECT knob, SEL / LFO | select channel |
 | ALGO knob, FX / ENV | select effect slot 1–4 |
 | PRESET knob, OCT− / OCT+ | choose the effect in that slot |
 | EDIT button (short) | true bypass of only that insert |
-| EDIT button (hold ~0.6 s) | open the effect's four parameters on K1–K4 |
+| EDIT button (hold ~0.6 s) | toggle K1–K4 between strip controls and the selected effect's parameters |
 | GLO button | mute the selected channel |
-| K1–K4 knobs | input gain, low, mid, high (the EQ is before the inserts) |
+| K1–K4 knobs | input gain, low, mid, high (HOME page) |
 | K1–K4 in parameter mode | the selected effect's four parameters |
+| PLAY button | LOOP page: K1–K4 set the four channel loop lengths |
+| B_SEQ button | DRIFT page: K1 depth, K2 rate, K3 per-unit noise, K4 4× clipper A/B |
+| B_ARP button | tap tempo (transient announcement only) |
+| B_REC button | HOLD: ignore new key strikes until pressed again |
 | HOME button | reset all feedback state |
-| ARP button | tap tempo |
-| REC button | HOLD: ignore new key strikes until pressed again |
 | SAVE button | write settings to flash |
 
-The board sings by itself: a permanent low-level noise floor feeds the loops,
-and wherever the loop gain passes unity the board self-oscillates. Pressing a
-key does not play a note — it injects a short burst of energy that perturbs the
-running tone. Long, changing sounds come from turning gain, EQ and routing
-while the loop is running. The resonant EQ is the main pitch control: boosting
-a band raises its Q and moves the tone, cutting it can drop the loop below
-unity and silence the board.
+The signal path of each strip is mute/inject → input gain → fixed resonant
+3-band EQ → FX 1–4 → output gain → pan → 4×4 feedback matrix. The EQ is always
+before the inserts, so the pedals react to the resonator's selected partial.
+
+## Playing a no-input board
+
+The board sings by itself. Every board stage and every active insert adds its
+own coloured noise; a strip starts to howl only when its total loop gain passes
+unity. Pressing a key does not play a note — it injects a short burst that
+perturbs a running tone or kicks a stalled loop back into life.
+
+Long, changing sounds come from turning gain, EQ, routing, loop length and
+pedal controls while the loop is running. The resonant EQ is the main pitch
+control: boosting a band raises its Q and moves the loop to that partial;
+cutting it can drop the strip below unity and leave only hiss. Delay time and
+channel loop length glide the tone continuously. A pedal's `LEVEL` is a real
+loop-gain control, so it can move a strip across the singing threshold and
+change the harmonic mix at the same time.
+
+Loop lengths run from 16 to 1024 samples (1–64 ms) and default to
+251 / 277 / 307 / 337 samples so the four combs are incommensurate. Drift
+defaults to 50 Hz mains `HUM`; the rate list is
+`0, 0.1, 0.5, 1, 5, 10, 25, 50, 60` Hz, with `OU` available as an alternative
+noise process.
 
 ## Effects
 
-Each effect has its own bypass and four parameters, and every channel keeps its
-own copy of the state, so the same model can run four times with different
-settings. The dirt models share five topologies: a clean/treble boost, a
-soft-clipping op-amp stage, a hard-clipping stage, a multi-stage fuzz, and the
-sub-octave fuzz. The sub-octave fuzz uses a hysteresis zero-crossing divider
-(÷2) mixed into a fuzz stage, so it tracks the loop rather than an input note.
+There are 21 implemented insert types. Each has its own bypass, four parameters
+and private per-channel, per-slot state, so the same model can run four times
+with different settings.
 
-The models are named for their character rather than their trademarks:
-`KLON`, `RODENT`, `SCREAMER`, `CHAINSAW` and so on. `HM1` and `CHAINSAW`
-are two different heavy-metal voicings. The engine runs at 16 kHz without
-oversampling, so high-gain models fold harmonics; that aliasing is part of the
-instrument.
+- **Dirt / preamp (18):** `CLEAN`, `TREBLE`, `SCREAMER`, `KLON`, `RODENT`,
+  `DS1`, `DIST+`, `OD250`, `OCD`, `HM1`, `CHAINSAW`, `METAL`, `BROWN`, `VH4`,
+  `MUFF`, `FACE`, `BENDER`, `SUBFUZZ`. They use five topologies (clean/treble
+  boost, soft op-amp clip, hard clip, multi-stage fuzz, sub-octave fuzz) with
+  per-model coupling, clipping and tone coefficients. `HM1` and `CHAINSAW` are
+  deliberately different heavy-metal voicings. `SUBFUZZ` uses a hysteresis
+  zero-crossing divider (÷2) that tracks the loop.
+- **Modulation (1):** `PHASE`, a six-stage all-pass shifter whose LFO lives
+  entirely inside the insert. Parameters are `RATE`, `DEPTH`, `RES` and `TONE`;
+  the sweep uses fastmath `fm_tanf` / `fm_sin_turns` and needs no libm.
+- **E1 inserts (2):** `LP1` (one-pole low-pass) and `DLY1` (packed 12-bit
+  delay). `DLY1` TIME spans 16–1024 samples; its memory packs 12-bit samples
+  before summing to mono.
 
-## Saving
+The first-boot patch uses three inserts: `RODENT` on channel 1, `DLY1` on
+channel 2 and `SUBFUZZ` on channel 3; channel 4 is empty.
 
-Settings (matrix, gains, EQ, effect choices and parameters, tempo) live in the
-FM-1's flash. Press **SAVE** to write them. A computer can also read and write
-the `settings` file over USB using the companion services.
+Clipping stages can run 4× oversampled with a 9-tap decimator (DRIFT page K4).
+That switch is the only place oversampling is used; the rest of the graph stays
+at 16 kHz.
 
-## Audio and screen reader
+## Audio and settings
 
-The internal graph runs at 16 kHz with 12-bit quantised loop state; the FM-1
-outputs fixed ~44.1 kHz / 24-bit stereo, so the engine resamples at the very
-end. Bluetooth is disabled in this build.
+The internal graph runs at 16 kHz with signed 12-bit Q11 loop state, TPDF
+dither and first-order noise shaping at storage boundaries. The FM-1 outputs a
+fixed ~44.1 kHz / 24-bit stereo signal, so the engine resamples only at the very
+end and applies the master limiter outside the loop. Per-channel stabilization
+is a gain envelope rather than waveshaping, which preserves the angle — and
+therefore the pitch — of the resonator. Bluetooth is disabled in this build.
 
-The screen reader announces the board when it asks what is on screen, and
-speaks each action as it happens. The emulator page under `web/` has the same
-reader as the firmware.
+Settings (matrix, gains, EQ, effect choices and parameters, tempo, drift and
+loop lengths) live in the FM-1's flash. Press **SAVE** to write them. A small
+dot on the strip headers marks unsaved changes. A computer can also read and
+write the `settings` file over USB using the companion services; the golden
+file in `app/tests/companion.txt` is generated by
+`python tools\gen_companion_test.py` and must never be edited by hand.
+
+The built-in screen reader announces actions and can read the whole screen. The
+browser emulator under `web/` uses the same reader and the same `app.c` /
+`engine.c` as the firmware. An offline render page under `web/render/` compiles
+the same engine to WebAssembly and writes a deterministic WAV; its status line
+reports frames, free pool blocks, watchdog events, peak, RMS, growth and hiss
+share.
 
 ## Troubleshooting
 
-- **No sound:** at the default settings the board should already be singing
-  from its noise floor. If it is silent, a channel may be muted (keys 5–8), or
-  gain / EQ may have pulled the loop below unity — raise the input gain or the
-  mid band. A key strike can also kick a stalled loop back into life.
-- **Everything is quiet:** check the channel's gain (K1) and whether its
-  effect slot is bypassed (EDIT).
-- **Loud or unstable:** lower the channel's output or input gain, or reduce a
-  matrix bar. The engine's watchdog resets the graph if a sample goes bad.
+- **No sound:** the default patch should already be singing from the noise
+  floor. If it is silent, a channel may be muted (keys 5–8), or gain / EQ may
+  have pulled the loop below unity — raise input gain or the mid band. A key
+  strike can also restart a stalled loop.
+- **Hiss instead of a tone:** the footer says `HISS` and the loop is subcritical.
+  Raise input gain, boost an EQ band, raise a pedal's `LEVEL`, or check that the
+  insert is not bypassed (short EDIT).
+- **Loud or unstable:** lower input gain, or reduce a matrix bar. `EDGE` means
+  the loop is near the threshold. The watchdog resets the graph if a sample
+  goes bad; the offline render status reports its event count.
+- **Pitch will not move:** use the resonant EQ bands, a tone / filter control,
+  `DLY1` TIME, or the LOOP page. Plain channel gain mostly changes level and
+  harmonic content once the loop is singing.

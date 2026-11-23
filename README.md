@@ -3,16 +3,18 @@
 A no-input mixing board simulator for the M-VAVE FM-1, built on
 [fm1-base](https://github.com/charlesvestal/fm1-base) and felucca-bsp.
 
-Four channels, a bipolar feedback matrix, and a chain of effects in every loop.
-There are no oscillators: the board self-oscillates from its own noise floor,
-and gain, resonant EQ and routing decide what it sings. Keys are strike / mute
-only — transient perturbations, not the sound source.
+Four channels feed a bipolar stereo feedback matrix. Each strip is
+mute/inject → input gain → fixed resonant 3-band EQ → four insert slots →
+output gain → pan → matrix. There are no synth voices: the board sings from
+its own accumulated noise when loop gain passes unity. Keys only strike a
+channel or mute it; everything else is knob-driven.
 
-**Status:** E2 core verified. The feedback engine self-oscillates with no key
-press, the resonant EQ moves the pitch, and all eighteen dirt models plus the
-E1 `LP1` / `DLY1` inserts render distinct spectra in the offline WAV page with
-0 watchdog events. The board UI and emulator build and run in the browser; the
-rest of the catalogue arrives in later E2 slices.
+**Status:** the E2 audio core and board UI are implemented and browser-verified.
+The 18 dirt models, the self-contained `PHASE` shifter, and the `LP1` / `DLY1`
+inserts all self-oscillate with no key press and render distinct spectra with 0
+watchdog events. The remaining catalogue groups (wah/EQ, modulation beyond
+phase, reverb, pitch, utility) arrive in later slices; the UI only cycles
+implemented effects.
 
 ## Layout
 
@@ -48,9 +50,9 @@ C:\Users\User\fm1\
 
 The JieLi toolchain and AC79 SDK are deliberately **not** installed locally:
 they are Linux-only, and firmware releases are built by GitHub Actions on
-`ubuntu-24.04` with `tools/setup_toolchain.sh`. Nothing in the browser build
-needs them. There is no native C compiler either, so the host simulator scripts
-are written but cannot be run here; use the offline render page instead.
+`ubuntu-24.04`. Nothing in the browser builds needs them. There is no native C
+compiler here, so the host-simulator scripts cannot be run locally; use the
+offline render page instead. `ble = false` in `app/fm1.toml`.
 
 ## Run the emulator
 
@@ -60,24 +62,16 @@ C:\Users\User\fm1\nimb-101\build-render.cmd
 C:\Users\User\fm1\nimb-101\serve.cmd
 ```
 
-Open <http://localhost:8000/> in Chrome or Edge and press **Switch on**.
-Tab moves through the knobs, buttons and keys; arrow keys turn a knob.
+Open <http://localhost:8000/> in Chrome or Edge and press **Switch on**. Tab
+moves through the knobs, buttons and keys; arrow keys turn a knob. The emulator
+runs the real `app/app.c` / `engine.c` compiled to WebAssembly.
 
-`build-web.cmd` sets `X0X_FONTSET=terminus`, copies the platform fonts and the
-generated screen-reader word list next to the page. All three are needed in
-this environment:
+`build-web.cmd` sets `X0X_FONTSET=terminus` and copies fonts plus the generated
+screen-reader word list: the local Pillow wheels have no raqm/FriBiDi, and the
+page asks for `/fonts/` and `/words/<hash>.json` when only the emu folder is
+served.
 
-- The Windows Pillow wheels here have `HAVE_RAQM = False`, so the default
-  `barlow` font set fails in `gen_font.py` (it needs FriBiDi for tabular
-  figures). The `terminus` set uses BDF pixel fonts and needs no shaping.
-- The emulator page asks for `../fonts/fonts.css` and `/words/<hash>.json`;
-  copying them into `app\build\emu` makes both resolve when only that folder is
-  served.
-
-The emulator's audio is the real `app_render()` from a WebAssembly build of
-`app/app.c`, so what you hear is the same graph the firmware will run.
-
-## Board controls (E2)
+## Board controls
 
 | Control | Action |
 | --- | --- |
@@ -87,81 +81,109 @@ The emulator's audio is the real `app_render()` from a WebAssembly build of
 | ALGO knob, FX button / ENV button | select effect slot 1–4 |
 | PRESET knob, OCT− / OCT+ | pick effect in that slot |
 | EDIT button (short) | true bypass of that one insert |
-| EDIT button (hold ~0.6 s) | open the effect's four parameters on K1–K4 |
+| EDIT button (hold ~0.6 s) | toggle K1–K4 between strip controls and the selected effect's parameters |
 | GLO button | mute the selected channel |
-| K1–K4 knobs | input gain, fixed low / mid / high EQ |
+| K1–K4 knobs | input gain, fixed low / mid / high EQ (HOME page) |
 | K1–K4 in parameter mode | the selected effect's four parameters |
+| PLAY button | LOOP page: K1–K4 set the four channel loop lengths |
+| B_SEQ button | DRIFT page: K1 depth, K2 rate, K3 per-unit noise, K4 4× clipper A/B |
+| B_ARP button | tap tempo (transient announcement only) |
+| B_REC button | HOLD: ignore new key strikes until pressed again |
 | HOME button | reset the feedback state |
-| ARP button | tap tempo |
-| REC button | HOLD: ignore new key strikes until pressed again |
 | SAVE button | write settings to flash |
 
-Per strip: mute/inject → input gain → fixed 3-band EQ → FX 1–4 → output gain →
-pan → stereo 4×4 feedback matrix. The EQ is before the inserts. Each effect has
-its own bypass flag and parameters; state is private per channel and slot.
+The HOME strip shows source/state, gain, EQ, FX 1–4 bypass state, output, pan
+and meter/growth for each strip. Four horizontal strips of `240×60` pixels are
+blitted four times to fill the 240×240 LCD. There is no persistent BPM readout;
+`NIMB-101` appears only on the ~1 s boot splash.
 
-The dirt group is `CLEAN`, `TREBLE`, `SCREAMER`, `KLON`, `RODENT`, `DS1`,
-`DIST+`, `OD250`, `OCD`, `HM1`, `CHAINSAW`, `METAL`, `BROWN`, `VH4`, `MUFF`,
-`FACE`, `BENDER`, `SUBFUZZ`, followed by `LP1` and `DLY1`. Five shared
-topologies cover the eighteen models: clean/treble, soft clip, hard clip,
-multi-stage fuzz and the sub-octave fuzz. There is no oversampling, so
-high-gain models alias at the 16 kHz internal rate by design.
+Drift defaults to mains `HUM` at 50 Hz (rate index 7 of
+`0, 0.1, 0.5, 1, 5, 10, 25, 50, 60`); the DRIFT page also selects `OU`. Loop
+lengths range from 16 to 1024 samples (1–64 ms), defaulting to 251 / 277 / 307 /
+337 so the four strips have incommensurate combs.
 
-The tempo and HOLD state are live controls only: tap tempo stays in the saved
-settings, but neither is shown on the normal screen. `NIMB-101` appears only on
-the power-on splash.
+## Effects
+
+The 21 implemented insert types are:
+
+- **Dirt/preamp (18):** `CLEAN`, `TREBLE`, `SCREAMER`, `KLON`, `RODENT`, `DS1`,
+  `DIST+`, `OD250`, `OCD`, `HM1`, `CHAINSAW`, `METAL`, `BROWN`, `VH4`, `MUFF`,
+  `FACE`, `BENDER`, `SUBFUZZ`. `HM1` and `CHAINSAW` are distinct heavy-metal
+  voicings. Five topologies and per-model coupling/clipping coefficients give
+  each model its own settled pitch and character. `SUBFUZZ` uses a hysteresis
+  zero-crossing divider (÷2) that tracks the loop.
+- **Modulation (1):** `PHASE`, a six-stage all-pass shifter with its LFO
+  entirely inside the insert. Params are `RATE`, `DEPTH`, `RES`, `TONE`; the
+  sweep uses fastmath `fm_tanf` / `fm_sin_turns`, with no libm dependency.
+- **E1 inserts (2):** `LP1` (one-pole low-pass) and `DLY1` (packed 12-bit
+  delay). `DLY1` time maps to 16–1024 samples so the TIME knob moves the comb
+  audibly; its memory still packs 12-bit samples first, then sums to mono.
+
+Each effect has its own bypass, four parameters and private per-channel,
+per-slot state. The first-boot patch uses three inserts: `RODENT` on ch1,
+`DLY1` on ch2 and `SUBFUZZ` on ch3; ch4 is empty.
+
+Clipping stages can run 4× oversampled with a 9-tap decimator (DRIFT page K4);
+this is the user-selectable aliasing rule. The rest of the graph stays at 16 kHz.
+
+## Audio design
+
+- Internal graph: 16 kHz, signed 12-bit Q11 loop state with TPDF dither and
+  first-order noise shaping; quantisation happens only at storage boundaries.
+  The output is Catmull–Rom resampled to the FM-1's fixed ~44.1 kHz / Q23
+  stereo, then reconstruction-filtered and limited outside the loop.
+- Every board stage and every active insert adds its own coloured noise. The
+  loop only sings when gain passes unity; below that the board is hissy, not a
+  silent fixed whistle. There is no waveshaping stabilizer: per-channel peak
+  regulation is a gain envelope, so the resonator's angle (pitch) survives.
+- The 3-band EQ stays resonant (Q rises with boost). The loop selects the comb
+  tooth where gain passes unity, so EQ, a pedal's tone/filter, delay time and
+  channel loop length all move the dominant tone. Loop length shifts it
+  essentially continuously (about 5.4 Hz per sample around the default 251).
+- Delay memory packs 12-bit samples before mono summing to save pool space.
+  304 KiB of the 344 KiB `POOL` is reserved for effect memory. Pool block IDs
+  are 1-based because effect state uses `0` as its unallocated sentinel.
+- `nimb_engine_watchdog()` catches non-finite state and resets the graph.
+  `nimb_engine_growth(ch)` reports 0 hiss, 1 edge, 2 singing from the regulated
+  loop envelope, so a deep EQ cut or a low pedal `LEVEL` correctly shows hiss.
+  All four strips report singing in the default patch.
 
 ## Offline render
 
 <http://localhost:8000/render/render.html> compiles `app/engine/engine.c` with
 Emscripten and renders blocks straight to a 16-bit stereo WAV at the FM-1's
 physical rate (44,117 Hz), bypassing the audio worklet. Set the length, master,
-excitation (`none`, `single`, `periodic`) and patch, then press **Render WAV**.
-The status line reports frames, free pool blocks, watchdog events, peak, RMS,
-per-second growth and the >6 kHz hiss share. The noise seed is deterministic,
-so renders are reproducible.
+excitation (`none`, `single`, `periodic`), patch, drift/noise/oversampling and
+the four loop lengths, then press **Render WAV**. The status line reports
+frames, free pool blocks, watchdog events, peak, RMS, per-second growth and the
+>6 kHz hiss share. The seed is deterministic, so renders are reproducible.
 
 Measured acceptance renders (excitation `none`, no key press):
 
-- Firmware default, 10 s: 441,170 frames, 1,168 free pool blocks, 0 watchdog
-  events, peak −0.5 dBFS, RMS −5.8 dBFS. A sustained 1,276 Hz tone with
-  incommensurate partials at 1,077 / 1,476 Hz (beating), hiss ratio −17.3 dB.
-- No inserts, 5 s: 1,216 free blocks, 0 watchdog events, peak −2.7 dBFS,
-  RMS −8.9 dBFS: a clean 894 Hz tone, hiss ratio −63 dB. Cutting the mid EQ to
-  −40 drops the loop below unity gain and the board falls silent (RMS −67
-  dBFS); boosting it moves the tone to 1,309 Hz. The EQ is a pitch control.
-- All 18 dirt models render 3 s each with 0 watchdog events and distinct
-  spectra; every RODENT parameter measurably moves level, centroid or hiss.
+- Firmware default, 6 s: 264,702 frames, 1,167 free pool blocks, 0 watchdog
+  events, peak −1.8 dBFS, RMS −8.5 dBFS, growth 0.2 dB over the last seconds.
+- 21 isolated models, 3 s each: 0 watchdog events; distinct settled peaks from
+  ~1.4 kHz (`CLEAN`, `SUBFUZZ`, `PHASE`) to ~7.8 kHz (`TREBLE`), with `KLON`
+  ~7.3 kHz, `BENDER` ~4.8 kHz, `SCREAMER` ~4.9 kHz, `HM1` ~4.4 kHz, `CHAINSAW`
+  ~5.3 kHz, `OCD` ~2.9 kHz and `BROWN` ~3.4 kHz. `HM1` and `CHAINSAW` remain
+  distinct.
+- Loop lengths 247–257 samples on an isolated clean strip: peak glides from
+  1448.7 to 1411.0 Hz in ~5.4 Hz steps, 0 watchdog.
+- `RODENT` DRIVE −60→120: third harmonic rises from about −37 dB to −9 dB
+  relative to the fundamental while the pitch glides ~1497→1470 Hz.
+  Its LEVEL controls the singing threshold: hiss at −110 and below, singing
+  from −100 upward.
+- Channel gain ≤40 leaves an isolated empty strip hissy (growth mask 0); gain
+  ≥60 makes it sing (mask 2, or 170 for the four-strip default). Drift
+  depth/rate, per-unit noise and the clipper A/B all change the sidebands, hiss
+  and RMS without a watchdog event.
+- `DLY1` TIME −127…127 gives peaks from 974.8 to 7254.1 Hz; FEEDBACK −127…−70
+  pins 5999.3 Hz, and MIX shifts the peak 1448.7→1416.4 Hz. All are 0 watchdog,
+  1,167 free pool blocks.
 
-`python tools\analyze_wav.py file.wav` reports RMS, peak / centroid frequency,
-top partials and band energies, so the WAVs double as regression fixtures as
-the catalogue grows.
-
-## Engine notes
-
-- Internal graph: 16 kHz, signed 12-bit Q11 loop state with TPDF dither and
-  half-error noise shaping; quantisation happens only at storage boundaries.
-  Delay memory packs 12-bit samples first, then sums to mono, to maximise what
-  fits. The four loop delays are 251 / 277 / 307 / 337 samples.
-- A permanent per-channel coloured-noise seed keeps the loops excited, so the
-  board sings with no key press. Keys inject short damped bursts that perturb
-  the running tone. The seed is fixed (`0x4E494D31`) for reproducible renders.
-- The fixed 3-band EQ is resonant: each band's Q rises with boost, and the
-  loop only sings where its gain passes unity, so the EQ is the main pitch
-  control. A 600 Hz two-pole bandwidth filter inside the loop (at 16 kHz)
-  stops dirt harmonics locking the board onto an ultrasonic whistle.
-- Output: Catmull–Rom resample to the FM-1's fixed ~44.1 kHz / Q23 stereo,
-  followed by a reconstruction filter and limiter. The device format cannot be
-  changed; 16 kHz / 12-bit exist only inside the loop.
-- 304 KiB of the 344 KiB `POOL` is reserved for effect memory; the rest is
-  headroom. The 240×48 canvas costs 23 KiB of `.bss`, not pool. `draw()` reuses
-  that strip for five bands at y = 0/48/96/144/192, so the whole 240×240 LCD is
-  readable with large fonts without taking delay memory away from the effects.
-- Dirt models run in the same 16 kHz, 12-bit loop. Five topologies and a
-  per-model coefficient table keep eighteen named pedals small: one-pole
-  pre-emphasis and tone filters, a hard/soft clipper, a two-stage fuzz, and a
-  hysteresis ÷2 divider for `SUBFUZZ`. No oversampling is used.
-- `nimb_engine_watchdog()` catches non-finite state and resets the graph.
+`python tools\analyze_wav.py --channel 3 file.wav` reports RMS, peak / centroid
+frequency, top partials, band energies and hiss ratio, so WAVs double as
+regression fixtures.
 
 ## App settings (`app\fm1.toml`)
 
@@ -182,19 +204,14 @@ build needs them filled in; emulator builds only warn.
 
 `app\tests\basic.txt` and `screens.txt` are host-simulator scripts for when a
 native toolchain is available. `companion.txt` is generated by
-`python tools\gen_companion_test.py` from the compiled settings layout (148
-bytes, bpm 100), so its golden SysEx frames stay exact as the struct evolves.
-`tools\analyze_wav.py` (pure stdlib) measures the offline renders: RMS, peak /
-centroid frequency, top partials, band energies and hiss ratio.
+`python tools\gen_companion_test.py` from the 164-byte NIM2 settings layout;
+never edit that golden file by hand. `tools\analyze_wav.py` (pure stdlib)
+measures the offline renders.
 
 ## Next work
 
-1. **E2 — the rest of the catalogue.** Add the remaining groups in slices:
-   wah/envelope/EQ, modulation, delay, reverb, pitch/ring, dynamics/utility.
-   The UI only cycles implemented effects, so each slice grows the list without
-   exposing dead IDs. Shutter and Glitch stay separate; Glitch is its own
-   effect. Tap tempo only where it helps — not reverbs. Keep spring as one
-   reverb choice among several.
-2. **E3 — UI.** BOARD (4 strips), MATRIX (4×4), CHAIN (4 slots), FX EDIT, PATCH.
-3. Only then: fill in the release metadata, wire up GitHub Actions, tag a
-   version and flash a real FM-1.
+1. Add later effect groups in slices: wah/envelope/EQ, more modulation, delay,
+   reverb, pitch/ring and dynamics/utility. Keep `HM1` and `CHAINSAW` distinct,
+   keep Glitch separate, and expose only implemented IDs.
+2. Fill in release metadata, wire up GitHub Actions, tag a version and verify
+   on real FM-1 hardware.

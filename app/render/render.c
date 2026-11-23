@@ -76,6 +76,61 @@ EMSCRIPTEN_KEEPALIVE void nimb_offline_eq(uint32_t ch, int8_t low, int8_t mid, i
     nimb_engine_reset();
 }
 
+/* Mute individual strips for isolated effect measurements.  The firmware keys
+ * still toggle mute; this only saves rebuilding WASM between sweep jobs. */
+EMSCRIPTEN_KEEPALIVE void nimb_offline_mute(uint32_t ch, uint8_t mute)
+{
+    if (ch < NIMB_CH) {
+        offline_set.ch[ch].mute = mute ? 1u : 0u;
+        nimb_engine_apply(&offline_set);
+    }
+}
+
+/* Measurement hooks for the E2 rework: loop length, drift, unit noise, clipper
+ * oversampling and seed are all part of the instrument now. */
+EMSCRIPTEN_KEEPALIVE void nimb_offline_loop_time(uint32_t ch, uint16_t len)
+{
+    if (ch >= NIMB_CH) return;
+    if (len < NIMB_LOOP_MIN) len = NIMB_LOOP_MIN;
+    else if (len > NIMB_LOOP_LIMIT) len = NIMB_LOOP_LIMIT;
+    offline_set.loop[ch] = len;
+    nimb_engine_apply(&offline_set);
+    nimb_engine_reset();
+}
+
+EMSCRIPTEN_KEEPALIVE void nimb_offline_drift(uint8_t depth, uint8_t rate,
+                                             uint8_t mode, uint8_t noise,
+                                             uint8_t os)
+{
+    offline_set.drift_depth = depth > 100u ? 100u : depth;
+    offline_set.drift_rate = rate >= NIMB_DRIFT_RATES_N ? 0u : rate;
+    offline_set.drift_mode = mode > NIMB_DRIFT_OU ? 0u : mode;
+    offline_set.unit_noise = noise > 100u ? 100u : noise;
+    offline_set.os_enable = os ? 1u : 0u;
+    nimb_engine_apply(&offline_set);
+    nimb_engine_reset();
+}
+
+EMSCRIPTEN_KEEPALIVE void nimb_offline_seed(uint32_t seed)
+{
+    nimb_engine_set_seed(seed);
+    nimb_engine_reset();
+}
+
+EMSCRIPTEN_KEEPALIVE uint32_t nimb_offline_growth(void)
+{
+    uint32_t c, mask = 0u;
+    for (c = 0; c < NIMB_CH; c++) mask |= nimb_engine_growth(c) << (2u * c);
+    return mask;
+}
+
+EMSCRIPTEN_KEEPALIVE float *nimb_offline_debug(void)
+{
+    static float values[12];
+    nimb_engine_debug(values);
+    return values;
+}
+
 EMSCRIPTEN_KEEPALIVE void nimb_offline_inject(uint32_t ch, uint32_t vel)
 {
     nimb_engine_inject(ch, vel);

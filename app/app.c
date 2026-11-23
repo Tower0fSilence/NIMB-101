@@ -1,10 +1,11 @@
 /* SPDX-License-Identifier: MPL-2.0
  * NIMB-101: the board UI over the feedback engine.
  *
- * Keys inject noise into a channel (keys 0-3) or toggle its mute (keys 4-7);
- * the other keys inject by key number modulo four.  The buttons and encoders
- * edit the E1 strip parameters and the four effect slots.  The audio itself is
- * entirely in engine.c and is compiled as an -O2 unit.
+ * Four horizontal strips are the whole board: each is one channel's signal
+ * path, drawn in its own 240 x 60 canvas and blitted to its quarter of the
+ * LCD.  Keys inject a channel (1-4) or toggle its mute (5-8); the other
+ * controls edit the selected strip, its inserts, the channel loops and the
+ * drift/noise floor.  The audio itself is entirely in engine.c.
  */
 #include "engine/engine.h"
 #include <stdlib.h>
@@ -14,8 +15,20 @@ static nimb_settings_t set;
 static uint8_t set_dirty;
 
 static const char *const BTN_NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ",
-                                         "PLAY", "REC", "CH-", "CH+"};
+                                          "PLAY", "REC", "CH-", "CH+"};
 static const char *const ENC_NAME[NE] = {"SELECT", "ALGO", "PRESET", "K1", "K2", "K3", "K4"};
+static const char *const PAGE_NAME[3] = {"BOARD", "LOOP", "DRIFT"};
+static const char *const DRIFT_RATE[NIMB_DRIFT_RATES_N] = {
+    "OFF", "0.1", "0.5", "1", "5", "10", "25", "50", "60"
+};
+/* the engine's first-boot loop lengths, also used if a saved field is out of range */
+static const uint16_t LOOP_FALLBACK[NIMB_CH] = {251u, 277u, 307u, 337u};
+
+enum { PAGE_HOME = 0, PAGE_LOOP, PAGE_DRIFT };
+
+static uint32_t loop_get(uint32_t c);
+static void source_text(uint32_t c, char *b);
+static void drift_rate_text(uint32_t i, char *b);
 
 /* --------------------------------------------------------------------- UI --- */
 static struct {
@@ -29,6 +42,7 @@ static struct {
     uint32_t edit_t;                     /* when EDIT went down */
     uint8_t edit_held;
     uint8_t pmode;                       /* K1..K4 edit the selected effect */
+    uint8_t page;                        /* BOARD / LOOP / DRIFT */
     uint8_t hold;                        /* key strikes are ignored */
     int32_t turns[NE];
     uint32_t turned_at[NE];
@@ -62,6 +76,14 @@ static void ch_text(uint32_t c, char *b)
     b[3] = 0;
 }
 
+/* put at most max chars into d (which starts empty), for a fixed-width screen line */
+static void putn(char *d, const char *s, uint32_t max)
+{
+    while (*d && max) { d++; max--; }
+    while (*s && max) { *d++ = *s++; max--; }
+    *d = 0;
+}
+
 void app_say(const char *a, const char *b)
 {
     uint32_t i;
@@ -83,15 +105,32 @@ void app_say(const char *a, const char *b)
 /* a screen reader that has just started listening hears the whole board */
 static void speak(void)
 {
-    char t[144], n[12];
+    char t[144], n[12], src[8];
     if (ann_on() && ann_where()) {
         t[0] = 0;
-        text_cat(t, APP_NAME ". BOARD. ");
-        for (uint32_t c = 0; c < NIMB_CH; c++) {
-            text_cat(t, ". "); ch_text(c, n); text_cat(t, n);
-            text_cat(t, set.ch[c].mute ? " MUTED" : " LIVE");
-            text_cat(t, " FX ");
-            text_cat(t, nimb_fx_name(set.ch[c].fxtype[ui.slot < NIMB_SLOTS ? ui.slot : 0u]));
+        text_cat(t, APP_NAME ". ");
+        text_cat(t, PAGE_NAME[ui.page]);
+        text_cat(t, ". ");
+        if (ui.page == PAGE_HOME) {
+            for (uint32_t c = 0; c < NIMB_CH; c++) {
+                text_cat(t, ". "); ch_text(c, n); text_cat(t, n);
+                source_text(c, src); text_cat(t, " "); text_cat(t, src);
+                text_cat(t, set.ch[c].mute ? " MUTED" : " LIVE");
+                text_cat(t, " "); text_cat(t, nimb_fx_name(set.ch[c].fxtype[ui.slot < NIMB_SLOTS ? ui.slot : 0u]));
+            }
+        } else if (ui.page == PAGE_LOOP) {
+            for (uint32_t c = 0; c < NIMB_CH; c++) {
+                uint32_t lp = loop_get(c);
+                text_cat(t, ". "); ch_text(c, n); text_cat(t, n);
+                int_text((int32_t)lp, n); text_cat(t, " "); text_cat(t, n); text_cat(t, "SMP ");
+                int_text((int32_t)((NIMB_RATE + lp / 2u) / lp), n); text_cat(t, n); text_cat(t, "HZ");
+            }
+        } else {
+            text_cat(t, "DEPTH "); int_text(set.drift_depth, n); text_cat(t, n);
+            text_cat(t, " RATE "); drift_rate_text(set.drift_rate, n); text_cat(t, n);
+            if (set.drift_rate) text_cat(t, "HZ");
+            text_cat(t, " NOISE "); int_text(set.unit_noise, n); text_cat(t, n);
+            text_cat(t, " 4X "); text_cat(t, set.os_enable ? "ON" : "OFF");
         }
         ann_say(t, 0, ANN_NOW);
     }
@@ -100,9 +139,30 @@ static void speak(void)
 
 /* --------------------------------------------------------------- settings --- */
 
+static uint32_t loop_get(uint32_t c)
+{
+    uint16_t v;
+    if (c >= NIMB_CH) c = 0;
+    v = set.loop[c];
+    return v >= NIMB_LOOP_MIN && v <= NIMB_LOOP_LIMIT ? (uint32_t)v : (uint32_t)LOOP_FALLBACK[c];
+}
+
+static void loop_fix(void)
+{
+    uint32_t c;
+    for (c = 0; c < NIMB_CH; c++)
+        set.loop[c] = (uint16_t)loop_get(c);
+}
+
 static void settings_defaults(void)
 {
     nimb_engine_defaults(&set);
+    loop_fix();
+    if (set.drift_rate == 0u) set.drift_rate = NIMB_DRIFT_RATE_DEFAULT;
+    if (set.drift_mode > NIMB_DRIFT_OU) set.drift_mode = NIMB_DRIFT_HUM;
+    if (set.drift_depth > 100u) set.drift_depth = 0;
+    if (set.unit_noise > 100u) set.unit_noise = 0;
+    if (set.os_enable > 1u) set.os_enable = 0;
     set_dirty = 1;
 }
 
@@ -110,6 +170,11 @@ static void settings_load(void)
 {
     if (plat_store_load(OBJ_SETTINGS, &set, sizeof set) != (int)sizeof set || !nimb_engine_valid(&set))
         settings_defaults();
+    else if (set.drift_rate >= NIMB_DRIFT_RATES_N || set.drift_mode > NIMB_DRIFT_OU ||
+             set.drift_depth > 100u || set.unit_noise > 100u || set.os_enable > 1u)
+        settings_defaults();
+    else
+        loop_fix();
 }
 
 static void settings_apply(void)
@@ -149,6 +214,53 @@ void app_panic(void)
     nimb_engine_reset();
 }
 
+/* ------------------------------------------------------- screen statistics --- */
+
+/* The strongest incoming matrix feed is this strip's source.  Two comparable
+ * off-diagonal feeds read as one of the two mix busses (left = even strips). */
+static void source_text(uint32_t c, char *b)
+{
+    int32_t best = -1, best_v = 0, other_v = 0, s;
+    for (s = 0; s < (int32_t)NIMB_CH; s++) {
+        int32_t v = set.matrix[s][c];
+        if (v < 0) v = -v;
+        if (v > best_v) { other_v = best_v; best_v = v; best = s; }
+        else if (v > other_v) other_v = v;
+    }
+    if (!best_v) strcpy(b, "NONE");
+    else if (best == (int32_t)c) strcpy(b, "SELF");
+    else if (other_v >= best_v - 8) strcpy(b, (c & 1u) ? "MIXR" : "MIXL");
+    else { b[0] = 'C'; b[1] = 'H'; b[2] = (char)('1' + best); b[3] = 0; }
+}
+
+/* The engine reports its own small-signal loop growth, so the strip says what
+ * the circuit is actually doing rather than guessing from the knobs. */
+static void growth_text(uint32_t c, char *b)
+{
+    uint32_t g;
+    if (set.ch[c].mute) { strcpy(b, "NONE"); return; }
+    g = nimb_engine_growth(c);
+    if (g == 2u) strcpy(b, "SING");
+    else if (g == 1u) strcpy(b, "EDGE");
+    else strcpy(b, "HISS");
+}
+
+static void fx_abbrev(uint8_t type, char *b)
+{
+    const char *s;
+    uint32_t n = 0;
+    if (type == NIMB_FX_NONE) { strcpy(b, "--"); return; }
+    for (s = nimb_fx_name(type); *s && n < 3u; s++)
+        if (*s >= 'A' && *s <= 'Z') b[n++] = *s;
+    b[n] = 0;
+}
+
+static void drift_rate_text(uint32_t i, char *b)
+{
+    if (i >= NIMB_DRIFT_RATES_N) i = NIMB_DRIFT_RATE_DEFAULT;
+    strcpy(b, DRIFT_RATE[i]);
+}
+
 /* ------------------------------------------------------------------- input --- */
 
 static void change_ch(int32_t d)
@@ -181,12 +293,58 @@ static void change_fx(int32_t d)
     app_say(nimb_fx_name((uint8_t)t), "");
 }
 
+static void edit_loop(int32_t enc, int32_t d)
+{
+    uint32_t c = (uint32_t)(enc - EN_K1), lp, ms, hz;
+    char a[4], b[20], n[12];
+    if (c >= NIMB_CH) return;
+    lp = (uint32_t)clamp((int32_t)loop_get(c) + d,
+                         (int32_t)NIMB_LOOP_MIN, (int32_t)NIMB_LOOP_LIMIT);
+    set.loop[c] = (uint16_t)lp;
+    settings_apply();
+    ms = lp / 16u;                          /* 16 samples = 1 ms at 16 kHz */
+    hz = (NIMB_RATE + lp / 2u) / lp;
+    ch_text(c, a);
+    b[0] = 0;
+    int_text((int32_t)lp, n); putn(b, n, 20); putn(b, "SMP ", 20);
+    int_text((int32_t)ms, n); putn(b, n, 20); putn(b, "MS ", 20);
+    int_text((int32_t)hz, n); putn(b, n, 20); putn(b, "HZ", 20);
+    app_say(a, b);
+}
+
+static void edit_drift(int32_t enc, int32_t d)
+{
+    char b[16];
+    if (enc < EN_K1 || enc > EN_K4) return;
+    if (enc == EN_K1) {
+        set.drift_depth = (uint8_t)clamp((int32_t)set.drift_depth + d, 0, 100);
+        int_text(set.drift_depth, b);
+        app_say("DEPTH", b);
+    } else if (enc == EN_K2) {
+        uint32_t r = (uint32_t)clamp((int32_t)set.drift_rate + d, 0, (int32_t)NIMB_DRIFT_RATES_N - 1);
+        set.drift_rate = (uint8_t)r;
+        drift_rate_text(r, b);
+        if (r >= 7u) { text_cat(b, " "); text_cat(b, "AC"); }
+        app_say("DRIFT RATE", b);
+    } else if (enc == EN_K3) {
+        set.unit_noise = (uint8_t)clamp((int32_t)set.unit_noise + d, 0, 100);
+        int_text(set.unit_noise, b);
+        app_say("UNIT NOISE", b);
+    } else {
+        set.os_enable ^= 1u;
+        app_say("4X", set.os_enable ? "ON" : "OFF");
+    }
+    settings_apply();
+}
+
 static void change_param(int32_t enc, int32_t d)
 {
     static const uint8_t map[4] = {0, 1, 2, 3};    /* K1..K4 -> input gain, low, mid, high */
     int32_t i = enc - EN_K1;
     int8_t *p;
     if (i < 0 || i > 3) return;
+    if (ui.page == PAGE_LOOP) { edit_loop(enc, d); return; }
+    if (ui.page == PAGE_DRIFT) { edit_drift(enc, d); return; }
     if (ui.pmode) {
         p = &set.ch[ui.ch].fxparam[ui.slot][i];
         *p = (int8_t)clamp((int32_t)*p + d, -127, 127);
@@ -267,7 +425,15 @@ static void input(void)
             else if (k == B_ENV) change_slot(-1);
             else if (k == B_GLO) toggle_mute((uint32_t)ui.ch);
             else if (k == B_HOME) { nimb_engine_reset(); app_say("RESET", ""); }
-            else if (k == B_ARP) {
+            else if (k == B_PLAY) {
+                ui.page = ui.page == PAGE_LOOP ? PAGE_HOME : PAGE_LOOP;
+                ui.redraw = 1;
+                app_say(PAGE_NAME[ui.page], "");
+            } else if (k == B_SEQ) {
+                ui.page = ui.page == PAGE_DRIFT ? PAGE_HOME : PAGE_DRIFT;
+                ui.redraw = 1;
+                app_say(PAGE_NAME[ui.page], "");
+            } else if (k == B_ARP) {
                 nimb_engine_tap(plat_ms());
                 set.bpm = (uint16_t)nimb_engine_bpm();
                 set_dirty = 1;
@@ -322,167 +488,238 @@ static void box(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t c)
     cv_rect(x, y, w, h, c);
 }
 
-/* put at most max chars into d (which starts empty), for a fixed-width screen line */
-static void putn(char *d, const char *s, uint32_t max)
+static void fill_bar(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t pct, uint16_t c)
 {
-    while (*d && max) { d++; max--; }
-    while (*s && max) { *d++ = *s++; max--; }
-    *d = 0;
+    if (pct > 100u) pct = 100u;
+    box(x, y, w, h, C_DIM);
+    box(x, y, (w * (int32_t)pct + 50) / 100, h, c);
 }
 
-/* One 48-row canvas is reused for five bands.  gfx.c keeps only that strip in
- * the pool; the LCD (and the host emulator's framebuffer) retains every row
- * once it has been blitted, so five blits fill the whole 240 x 240 screen. */
-static void band_begin(void) { cv_begin(240, 48, C_BLACK); }
-
-static void header_band(uint32_t now)
+static void bipolar_bar(int32_t x, int32_t y, int32_t w, int32_t h, int32_t v, int32_t range, uint16_t c)
 {
-    char t[32], n[8];
-
-    if (ui.pmode) {
-        t[0] = 0;
-        putn(t, "PARAM ", 24);
-        putn(t, nimb_fx_name(set.ch[ui.ch].fxtype[ui.slot]), 24);
-        cv_text(6, 1, &FONT_M, t, C_HI);
-    } else if (now < ui.msg_until && ui.msg[0][0]) {
-        cv_text(6, 1, &FONT_M, ui.msg[0], C_HI);
-    } else {
-        cv_text(6, 1, &FONT_M, "BOARD", C_HI);
-    }
-    if (set_dirty) cv_rect(230, 6, 4, 4, C_HI);
-    cv_rect(4, 28, 232, 1, C_LINE);
-
-    t[0] = 0;
-    if (now < ui.msg_until && !ui.pmode && ui.msg[1][0]) {
-        putn(t, ui.msg[1], 28);
-    } else if (now < ui.msg_until && ui.msg[0][0]) {
-        putn(t, ui.msg[0], 28);
-        if (ui.msg[1][0]) {
-            putn(t, " ", 28);
-            putn(t, ui.msg[1], 28);
-        }
-    } else {
-        putn(t, "FREE ", 28);
-        int_text((int32_t)nimb_engine_mem_free(), n);
-        putn(t, n, 28);
-    }
-    cv_text(6, 31, &FONT_S, t, C_AMB);
+    int32_t mid = x + w / 2, half = w / 2, n;
+    if (range <= 0) range = 1;
+    n = (v * half + range / 2) / range;
+    if (n > half) n = half;
+    if (n < -half) n = -half;
+    box(x, y, w, h, C_DIM);
+    cv_rect(mid, y, 1, h, C_GRAY);
+    if (n >= 0) cv_rect(mid, y, n, h, c);
+    else cv_rect(mid + n, y, -n, h, c);
 }
 
-static void channel_band_cell(uint32_t c, int32_t x, uint32_t now)
+static void strip_frame(uint32_t r, uint8_t selected)
 {
-    char t[32], n[8];
-    uint16_t frame = (int32_t)c == ui.ch ? C_HI : set.ch[c].mute ? C_DIM : C_LINE;
-    uint16_t ink = set.ch[c].mute ? C_DIM : C_WHITE;
+    if (selected) {
+        cv_rect(0, 0, 240, 1, C_HI);
+        cv_rect(0, 59, 240, 1, C_HI);
+        cv_rect(0, 0, 1, 60, C_HI);
+        cv_rect(239, 0, 1, 60, C_HI);
+    } else {
+        cv_rect(0, 59, 240, 1, C_LINE);
+    }
+}
+
+/* HOME: CH, source, mute/inject, IN gain, EQ, four inserts, OUT, PAN, growth. */
+static void draw_home_strip(uint32_t c, uint32_t now)
+{
+    char t[40], n[12], src[8], growth[8], ab[4];
+    uint8_t sel = (int32_t)c == ui.ch;
+    uint16_t frame = sel ? C_HI : set.ch[c].mute ? C_DIM : C_LINE;
     uint32_t s;
 
-    box(x + 1, 0, 118, 24, C_LINE);
-    cv_rect(x + 1, 0, 118, 1, frame);
-    cv_rect(x + 1, 23, 118, 1, frame);
-    cv_rect(x + 1, 0, 1, 24, frame);
-    cv_rect(x + 118, 0, 1, 24, frame);
-    ch_text(c, t);
-    cv_text(x + 5, 0, &FONT_S, t, ink);
-    int_text(set.ch[c].gain, n);
-    cv_text(x + 34, 0, &FONT_S, n, C_HI);
-    for (s = 0; s < NIMB_SLOTS; s++) {
-        int32_t sx = x + 70 + (int32_t)s * 12;
-        uint8_t on = set.ch[c].fxtype[s] != NIMB_FX_NONE && !set.ch[c].bypass[s];
-        uint8_t sel = (int32_t)c == ui.ch && s == (uint32_t)ui.slot;
-        box(sx, 2, 10, 10, sel ? C_HI : on ? C_AMB : C_DIM);
-        if (sel && on) box(sx + 3, 5, 4, 4, C_BLACK);
-    }
-    t[0] = 'L';
-    int_text(set.ch[c].low, n); putn(t, n, 32);
-    putn(t, " M", 32); int_text(set.ch[c].mid, n); putn(t, n, 32);
-    putn(t, " H", 32); int_text(set.ch[c].high, n); putn(t, n, 32);
-    cv_text(x + 5, 12, &FONT_XS, t, C_GRAY);
-    if (ui.inj_flash[c]) {
-        if (now < ui.msg_until) cv_rect(x + 113, 4, 4, 4, C_HI);
-        else ui.inj_flash[c] = 0;
-    }
-}
+    strip_frame(c, sel);
 
-static void matrix_band(void)
-{
-    uint32_t c, s;
-    char n[8];
-    cv_text(6, 2, &FONT_S, "MATRIX", C_GRAY);
-    for (s = 0; s < NIMB_CH; s++) {
-        int_text((int32_t)s + 1, n);
-        cv_text(64 + (int32_t)s * 40, 2, &FONT_S, n, C_GRAY);
+    /* header: channel, dominant matrix source, mute/inject, page, dirty dot */
+    ch_text(c, t);
+    cv_text(4, 1, &FONT_XS, t, frame);
+    source_text(c, src);
+    cv_text(26, 1, &FONT_XS, src, C_GRAY);
+    if (ui.inj_flash[c] && now < ui.msg_until)
+        cv_text(54, 1, &FONT_XS, "INJ", C_HI);
+    else
+        cv_text(54, 1, &FONT_XS, set.ch[c].mute ? "MUTE" : "LIVE",
+                set.ch[c].mute ? C_DIM : C_AMB);
+    if (now < ui.msg_until && ui.msg[0][0]) {
+        t[0] = 0; putn(t, ui.msg[0], 16);
+        cv_text(82, 1, &FONT_XS, t, C_HI);
     }
-    for (c = 0; c < NIMB_CH; c++) {
-        int32_t cy = 16 + (int32_t)c * 8;
-        int_text((int32_t)c + 1, n);
-        cv_text(32, cy, &FONT_S, n, C_GRAY);
-        for (s = 0; s < NIMB_CH; s++) {
-            int32_t v = set.matrix[c][s];
-            int32_t x = 64 + (int32_t)s * 40;
-            cv_rect(x, cy, 36, 7, C_DIM);
-            if (v > 0) cv_rect(x, cy, (36 * v + 127) / 127, 7, C_AMB);
-            else if (v < 0) cv_rect(x + 36 + (36 * v) / 127, cy, (-36 * v) / 127, 7, C_HI);
+    cv_text(200, 1, &FONT_XS, "BOARD", C_GRAY);
+    if (set_dirty) cv_rect(236, 3, 3, 3, C_HI);
+
+    /* the signal path's numbers */
+    t[0] = 0;
+    putn(t, "IN", 40); int_text(set.ch[c].gain, n); putn(t, n, 40);
+    putn(t, " L", 40); int_text(set.ch[c].low, n); putn(t, n, 40);
+    putn(t, " M", 40); int_text(set.ch[c].mid, n); putn(t, n, 40);
+    putn(t, " H", 40); int_text(set.ch[c].high, n); putn(t, n, 40);
+    putn(t, " O", 40); int_text(set.ch[c].out, n); putn(t, n, 40);
+    putn(t, " P", 40); int_text(set.ch[c].pan, n); putn(t, n, 40);
+    cv_text(4, 14, &FONT_XS, t, C_AMB);
+
+    /* IN gain and the three fixed EQ marks */
+    bipolar_bar(4, 32, 34, 8, set.ch[c].gain, 120, C_HI);
+    {
+        int32_t eq[3], i;
+        eq[0] = set.ch[c].low; eq[1] = set.ch[c].mid; eq[2] = set.ch[c].high;
+        for (i = 0; i < 3; i++) {
+            int32_t v = eq[i], h = 2 + (v < 0 ? -v : v) * 10 / 120, bx = 44 + i * 8;
+            if (h > 12) h = 12;
+            cv_rect(bx, 42 - h, 6, h, v < 0 ? C_DIM : C_AMB);
+            cv_rect(bx, 42, 6, 1, C_LINE);
         }
     }
-}
 
-static void detail_band(void)
-{
-    char t[32], n[8];
-    uint8_t type = set.ch[ui.ch].fxtype[ui.slot];
-    uint8_t byp = set.ch[ui.ch].bypass[ui.slot];
+    /* FX1..FX4: the abbreviation is the model, the frame its bypass state */
+    for (s = 0; s < NIMB_SLOTS; s++) {
+        int32_t x = 68 + (int32_t)s * 24;
+        uint8_t type = set.ch[c].fxtype[s];
+        uint8_t active = type != NIMB_FX_NONE && !set.ch[c].bypass[s];
+        uint8_t focus = sel && (int32_t)s == ui.slot;
+        uint16_t cfx = focus ? C_HI : active ? C_AMB : C_DIM;
+        fx_abbrev(type, ab);
+        box(x, 29, 22, 14, cfx);
+        cv_text(x + 2, 30, &FONT_XS, ab, cfx);
+        if (set.ch[c].bypass[s]) cv_line(x, 42, x + 21, 29, C_DIM);
+        if (focus && active) cv_rect(x + 9, 41, 4, 2, C_BLACK);
+    }
 
-    if (ui.pmode) {
+    /* OUT and PAN */
+    bipolar_bar(168, 32, 34, 8, set.ch[c].out, 120, C_AMB);
+    cv_rect(208, 36, 26, 2, C_DIM);
+    cv_rect(220, 34, 1, 6, C_GRAY);
+    cv_rect(220 + (set.ch[c].pan * 12) / 127, 34, 3, 6, C_HI);
+
+    /* growth and the selected insert, then the K keys' current meaning */
+    growth_text(c, growth);
+    cv_text(4, 47, &FONT_XS, growth, set.ch[c].mute ? C_DIM : C_HI);
+    t[0] = 'S'; t[1] = (char)('1' + ui.slot); t[2] = 0;
+    putn(t, " ", 20); putn(t, nimb_fx_name(set.ch[c].fxtype[ui.slot]), 20);
+    if (set.ch[c].bypass[ui.slot]) putn(t, " BYP", 20);
+    cv_text(36, 47, &FONT_XS, t, C_AMB);
+    t[0] = 0;
+    if (sel && ui.pmode) {
         uint32_t i;
         for (i = 0; i < 4u; i++) {
-            const char *pn = nimb_fx_param_name(type, i);
-            int32_t x, y;
+            const char *pn = nimb_fx_param_name(set.ch[ui.ch].fxtype[ui.slot], i);
             if (!pn[0]) continue;
-            x = 6 + (int32_t)(i & 1u) * 118;
-            y = 2 + (int32_t)(i >> 1u) * 22;
-            cv_text(x, y, &FONT_S, pn, C_GRAY);
-            int_text(set.ch[ui.ch].fxparam[ui.slot][i], n);
-            cv_text(x + 104 - text_w(&FONT_S, n), y, &FONT_S, n, C_HI);
+            putn(t, pn, 18); putn(t, " ", 18);
+            int_text(set.ch[ui.ch].fxparam[ui.slot][i], n); putn(t, n, 18); putn(t, " ", 18);
         }
-        return;
+    } else if (now < ui.msg_until && ui.msg[1][0]) {
+        putn(t, ui.msg[1], 22);
+    } else if (sel) {
+        strcpy(t, "K1G K2L K3M K4H");
     }
-
-    cv_text(6, 1, &FONT_M, nimb_fx_name(type), C_HI);
-    cv_text(150, 1, &FONT_M, byp ? "BYP" : "ON", byp ? C_DIM : C_AMB);
-    t[0] = 'C';
-    int_text((int32_t)ui.ch + 1, n); putn(t, n, 32);
-    putn(t, " S", 32); int_text((int32_t)ui.slot + 1, n); putn(t, n, 32);
-    putn(t, " G", 32); int_text(set.ch[ui.ch].gain, n); putn(t, n, 32);
-    putn(t, " O", 32); int_text(set.ch[ui.ch].out, n); putn(t, n, 32);
-    putn(t, " P", 32); int_text(set.ch[ui.ch].pan, n); putn(t, n, 32);
-    cv_text(6, 27, &FONT_S, t, C_GRAY);
+    cv_text(118, 47, &FONT_XS, t, C_GRAY);
 }
 
+/* LOOP: one channel's loop fader, in ms, with its comb spacing in Hz. */
+static void draw_loop_strip(uint32_t c, uint32_t now)
+{
+    char t[40], n[12];
+    uint32_t lp = loop_get(c), ms = lp / 16u, hz = (NIMB_RATE + lp / 2u) / lp;
+    uint32_t pct = ((lp - NIMB_LOOP_MIN) * 100u) / (NIMB_LOOP_LIMIT - NIMB_LOOP_MIN);
+    uint8_t sel = (int32_t)c == ui.ch;
+    uint32_t i;
+
+    (void)now;
+    strip_frame(c, sel);
+
+    ch_text(c, t);
+    cv_text(4, 1, &FONT_XS, t, sel ? C_HI : C_GRAY);
+    t[0] = 0; int_text((int32_t)lp, n); putn(t, n, 12); putn(t, "SMP", 12);
+    cv_text(28, 1, &FONT_XS, t, C_AMB);
+    t[0] = 0; putn(t, "COMB ", 12); int_text((int32_t)hz, n); putn(t, n, 12); putn(t, "HZ", 12);
+    cv_text(84, 1, &FONT_XS, t, C_HI);
+    cv_text(200, 1, &FONT_XS, "LOOP", C_GRAY);
+
+    cv_text(8, 14, &FONT_XS, "16S=1MS   512S=32MS   1024S=64MS", C_GRAY);
+    box(8, 28, 224, 16, C_LINE);
+    box(8, 28, (int32_t)((224u * pct + 50u) / 100u), 16, sel ? C_HI : C_AMB);
+    for (i = 1u; i < 4u; i++) cv_rect(8 + (int32_t)(224u * i / 4u), 26, 1, 20, C_DIM);
+
+    t[0] = 'K'; t[1] = (char)('1' + (int32_t)c); t[2] = 0;
+    putn(t, " ", 40); int_text((int32_t)ms, n); putn(t, n, 40); putn(t, "MS ", 40);
+    int_text((int32_t)lp, n); putn(t, n, 40); putn(t, "SMP ", 40);
+    int_text((int32_t)hz, n); putn(t, n, 40); putn(t, "HZ", 40);
+    cv_text(8, 47, &FONT_XS, t, sel ? C_HI : C_AMB);
+    if (now < ui.msg_until && ui.msg[0][0]) {
+        t[0] = 0; putn(t, ui.msg[0], 14); putn(t, " ", 14);
+        if (ui.msg[1][0]) putn(t, ui.msg[1], 14);
+        cv_text(150, 47, &FONT_XS, t, C_HI);
+    }
+}
+
+/* DRIFT: four rows, K1 depth, K2 rate, K3 unit noise, K4 4x clippers. */
+static void draw_drift_strip(uint32_t r, uint32_t now)
+{
+    char t[40], n[12], val[16];
+    uint32_t pct = 0, i;
+    const char *label = "";
+    uint8_t sel = (int32_t)r == ui.ch;
+
+    strip_frame(r, sel);
+    t[0] = 'K'; t[1] = (char)('1' + (int32_t)r); t[2] = 0;
+    cv_text(4, 1, &FONT_XS, t, sel ? C_HI : C_GRAY);
+
+    val[0] = 0;
+    if (r == 0u) {
+        label = "DEPTH";
+        pct = set.drift_depth;
+        int_text(set.drift_depth, val); text_cat(val, "% ");
+        text_cat(val, set.drift_mode == NIMB_DRIFT_OU ? "OU" : "HUM");
+    } else if (r == 1u) {
+        label = "RATE";
+        pct = (uint32_t)set.drift_rate * 100u / (NIMB_DRIFT_RATES_N - 1u);
+        drift_rate_text(set.drift_rate, val);
+        if (set.drift_rate) text_cat(val, "HZ");
+        if (set.drift_rate >= 7u) text_cat(val, " AC");
+    } else if (r == 2u) {
+        label = "UNIT NOISE";
+        pct = set.unit_noise;
+        int_text(set.unit_noise, val); text_cat(val, "%");
+    } else {
+        label = "4X CLIP";
+        pct = set.os_enable ? 100u : 0u;
+        strcpy(val, set.os_enable ? "ON" : "OFF");
+    }
+    cv_text(26, 1, &FONT_XS, label, C_GRAY);
+    t[0] = 0; putn(t, val, 8);
+    cv_text(156, 1, &FONT_XS, t, sel ? C_HI : C_AMB);
+    cv_text(200, 1, &FONT_XS, "DRIFT", C_GRAY);
+
+    fill_bar(8, 28, 180, 12, pct, r == 3u ? C_AMB : C_HI);
+    for (i = 1u; i < 4u; i++) cv_rect(8 + (int32_t)(180u * i / 4u), 26, 1, 16, C_DIM);
+
+    t[0] = 0;
+    if (now < ui.msg_until && ui.msg[0][0]) {
+        putn(t, ui.msg[0], 22); putn(t, " ", 22);
+        if (ui.msg[1][0]) putn(t, ui.msg[1], 22);
+    } else if (r == 0u) {
+        strcpy(t, set.drift_mode == NIMB_DRIFT_OU ? "OU DRIFT 0..100" : "HUM DRIFT 0..100");
+    } else if (r == 1u) {
+        strcpy(t, "OFF .1 .5 1 5 10 25 50 60 HZ");
+        if (set.drift_rate >= 7u) { t[0] = 0; strcpy(t, "AC PRESET 50/60 HZ"); }
+    } else if (r == 2u) {
+        strcpy(t, "PER-INSERT HISS 0..100");
+    } else {
+        strcpy(t, "4X OVERSAMPLED CLIPPERS");
+    }
+    cv_text(8, 47, &FONT_XS, t, C_GRAY);
+}
+
+/* Four strips, one reusable canvas.  The LCD keeps all four rows after blitting. */
 static void draw(void)
 {
-    uint32_t now = plat_ms();
-
-    band_begin();
-    header_band(now);
-    cv_blit(0, 0);
-
-    band_begin();
-    channel_band_cell(0, 0, now);
-    channel_band_cell(1, 120, now);
-    cv_blit(0, 48);
-
-    band_begin();
-    channel_band_cell(2, 0, now);
-    channel_band_cell(3, 120, now);
-    cv_blit(0, 96);
-
-    band_begin();
-    matrix_band();
-    cv_blit(0, 144);
-
-    band_begin();
-    detail_band();
-    cv_blit(0, 192);
+    uint32_t now = plat_ms(), c;
+    for (c = 0; c < NIMB_CH; c++) {
+        cv_begin(240, 60, C_BLACK);
+        if (ui.page == PAGE_HOME) draw_home_strip(c, now);
+        else if (ui.page == PAGE_LOOP) draw_loop_strip(c, now);
+        else draw_drift_strip(c, now);
+        cv_blit(0, c * 60u);
+    }
 }
 
 void app_ui_init(void)
@@ -523,6 +760,7 @@ int app_expect(const char *what, int *got)
 {
     if (!strcmp(what, "ch")) *got = ui.ch;
     else if (!strcmp(what, "slot")) *got = ui.slot;
+    else if (!strcmp(what, "page")) *got = ui.page;
     else if (!strcmp(what, "fx")) *got = set.ch[ui.ch].fxtype[ui.slot];
     else if (!strcmp(what, "bypass")) *got = set.ch[ui.ch].bypass[ui.slot];
     else if (!strcmp(what, "gain")) *got = set.ch[ui.ch].gain;
@@ -534,6 +772,13 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "mute")) *got = set.ch[ui.ch].mute;
     else if (!strcmp(what, "pmode")) *got = ui.pmode;
     else if (!strcmp(what, "hold")) *got = ui.hold;
+    else if (!strcmp(what, "drift_depth")) *got = set.drift_depth;
+    else if (!strcmp(what, "drift_rate")) *got = set.drift_rate;
+    else if (!strcmp(what, "drift_mode")) *got = set.drift_mode;
+    else if (!strcmp(what, "unit_noise")) *got = set.unit_noise;
+    else if (!strcmp(what, "os_enable")) *got = set.os_enable;
+    else if (!strncmp(what, "loop", 4) && what[4] >= '0' && what[4] <= '3' && !what[5])
+        *got = (int)loop_get((uint32_t)(what[4] - '0'));
     else if (what[0] == 'p' && what[1] >= '0' && what[1] <= '3' && !what[2])
         *got = set.ch[ui.ch].fxparam[ui.slot][what[1] - '0'];
     else if (!strcmp(what, "bpm")) *got = nimb_engine_bpm();

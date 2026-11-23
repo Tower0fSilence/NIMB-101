@@ -24,12 +24,30 @@ enum {
     NIMB_FX_RODENT, NIMB_FX_DS1, NIMB_FX_DISTP, NIMB_FX_OD250, NIMB_FX_OCD,
     NIMB_FX_HM1, NIMB_FX_CHAINSAW, NIMB_FX_METAL, NIMB_FX_BROWN, NIMB_FX_VH4,
     NIMB_FX_MUFF, NIMB_FX_FACE, NIMB_FX_BENDER, NIMB_FX_SUBFUZZ,
+    /* modulation: a self-contained all-pass phase shifter */
+    NIMB_FX_PHASE,
     /* the E1 insert types, kept until the filter and delay groups land */
     NIMB_FX_LP1, NIMB_FX_DLY,
     NIMB_FX_N
 };
 
-#define NIMB_SETTINGS_MAGIC 0x4E494D31u   /* "NIM1" */
+/* The saved layout grew twice: NIM2 adds the four channel loop lengths, the
+ * mains-frequency drift, the per-unit noise floor and the clipper switch.
+ * Old NIM1 patches are rejected cleanly rather than read as nonsense. */
+#define NIMB_SETTINGS_MAGIC 0x4E494D32u   /* "NIM2" */
+
+/* The loop delay is the digital equivalent of a real desk's limiter look-ahead:
+ * short lines give high whistles, long lines low drones.  16 samples = 1 ms. */
+#define NIMB_LOOP_MIN       16u
+#define NIMB_LOOP_LIMIT     1024u
+
+/* Drift rates are indices so the UI can step them without float maths.  50 Hz
+ * is the default: the common AC mains frequency is a real part of a desk's
+ * noise floor.  60 Hz is there for the other mains region. */
+#define NIMB_DRIFT_RATES_N  9u
+#define NIMB_DRIFT_HUM      0u
+#define NIMB_DRIFT_OU       1u
+#define NIMB_DRIFT_RATE_DEFAULT 7u      /* index 7 = 50 Hz */
 
 typedef struct {
     uint32_t magic;
@@ -42,6 +60,13 @@ typedef struct {
         int8_t  fxparam[NIMB_SLOTS][4];
         uint8_t bypass[NIMB_SLOTS];
     } ch[NIMB_CH];
+    uint16_t loop[NIMB_CH];                /* feedback-path delay, samples */
+    uint8_t drift_depth;                   /* 0..100 %, 0 = perfectly stable */
+    uint8_t drift_rate;                    /* index into the rate table */
+    uint8_t drift_mode;                    /* NIMB_DRIFT_HUM or NIMB_DRIFT_OU */
+    uint8_t unit_noise;                    /* 0..100 %, per-insert hiss */
+    uint8_t os_enable;                     /* 4x oversampled hard clippers */
+    uint8_t rsv[3];
 } nimb_settings_t;
 
 void nimb_engine_defaults(nimb_settings_t *s);
@@ -52,6 +77,9 @@ void nimb_engine_tap(uint32_t ms);
 void nimb_engine_inject(uint32_t ch, uint32_t vel);
 void nimb_engine_toggle_mute(uint32_t ch);
 void nimb_engine_render(int32_t *lr, uint32_t n, uint32_t master_q12);
+void nimb_engine_set_seed(uint32_t seed);          /* deterministic renders */
+uint32_t nimb_engine_growth(uint32_t ch);         /* 0 hiss, 1 edge, 2 singing */
+void nimb_engine_debug(float *out);                /* measurement hook, 12 floats */
 
 /* the effect catalogue, for the UI */
 const char *nimb_fx_name(uint8_t type);

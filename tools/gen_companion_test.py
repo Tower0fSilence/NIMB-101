@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate app/tests/companion.txt for NIMB-101's 148-byte settings object.
+"""Regenerate app/tests/companion.txt for NIMB-101's 164-byte settings object.
 
 The companion protocol's wire framing comes from fm1-base's own tools, so the
 golden replies here are exact.  Run from anywhere with the usual layout:
@@ -28,14 +28,15 @@ KIND, FLAGS, ROOM = 6, 3, 3840
 # nimb_engine_defaults(), with bpm = 100 (bytes 4..5) so the test can see it land.
 # Built explicitly from the layout so the golden bytes follow the engine's
 # defaults instead of being hand-edited: magic, bpm, matrix, four strips,
-# then the struct's two tail-padding bytes.
+# loop lengths, drift/noise/clipper settings, then the struct's alignment
+# padding to a four-byte boundary.
 def _defaults() -> bytes:
-    out = bytearray(struct.pack("<IH", 0x4E494D31, 100))
+    out = bytearray(struct.pack("<IH", 0x4E494D32, 100))
     for i in range(4):                     # matrix[from][to]
         for c in range(4):
             out += struct.pack("<b", 62 if i == c else 28)
     # (fxtype in slot 1, its four parameters): RODENT, DLY1, SUBFUZZ, empty
-    strips = [(5, (80, -10, -10, 20)), (20, (40, 90, 96, 0)),
+    strips = [(5, (80, -10, -10, 20)), (21, (40, 90, 96, 0)),
               (18, (80, 0, -8, 60)), (0, (0, 0, 0, 0))]
     for c, (fxtype, p) in enumerate(strips):
         out += struct.pack("<6b", 64, 35, 0, 10, 0, c * 84 - 126)   # gain..pan
@@ -43,8 +44,11 @@ def _defaults() -> bytes:
         out += bytes([fxtype, 0, 0, 0])
         out += struct.pack("<4b", *p) + bytes(12)
         out += bytes(4)                                            # bypass
-    out += bytes(2)                                                # tail padding
-    assert len(out) == 148, len(out)
+    out += struct.pack("<4H", 251, 277, 307, 337)                  # loop lengths
+    out += bytes([8, 7, 0, 25, 1])                                  # drift/noise/clipper
+    out += bytes(3)                                                # rsv[3]
+    out += bytes(2)                                                # alignment padding
+    assert len(out) == 164, len(out)
     return bytes(out)
 
 
@@ -77,7 +81,7 @@ lines = [
     "sysex " + req(0),
     "expect_sysex " + listing(0),
     "sysex_out",
-    "# write 148 bytes: begin (size and CRC-32), the data in one chunk, commit",
+    "# write 164 bytes: begin (size and CRC-32), the data in one chunk, commit",
     "sysex " + req(3, struct.pack("<II", len(DATA), crc)),
     "expect_sysex " + rsp(3, body=struct.pack("<I", 0)),
     "sysex " + req(4, struct.pack("<I", 0) + DATA),
@@ -89,11 +93,11 @@ lines = [
     "expect store_writes 1",
     "expect bpm 100",
     "expect dirty 0",
-    "# read it back: 256 bytes from 0, the 148 there are",
+    "# read it back: 256 bytes from 0, the 164 there are",
     "sysex " + req(1, struct.pack("<IH", 0, 256)),
     "expect_sysex " + rsp(1, body=struct.pack("<I", 0) + DATA),
     "sysex_out",
-    "# listed again: 148 bytes",
+    "# listed again: 164 bytes",
     "sysex " + req(0),
     "expect_sysex " + listing(len(DATA)),
     "sysex_out",

@@ -3,7 +3,7 @@
 #   nimb-101/build/host/nimb-101_host nimb-101/tests/basic.txt nimb-101/build/host
 wait 600
 shot boot.png
-# E3 defaults: four strips, dirt + delay + sub-octave fuzz, already singing from its noise floor
+# defaults: four strips, dirt + delay + sub-octave fuzz, already singing from its noise floor
 expect bpm 120
 expect ch 0
 expect slot 0
@@ -11,7 +11,10 @@ expect fx 5
 expect bypass 0
 expect pmode 0
 expect hold 0
-expect mem >1000
+expect page 0
+expect drift_rate 7
+expect drift_mode 0
+expect mem >800
 expect watchdog 0
 expect dirty 0
 # key 0 injects channel 1
@@ -30,7 +33,7 @@ key 4 down
 wait 30
 expect mute 0
 key 4 up
-# K1..K4 edit input gain and the three fixed EQ bands, before the inserts
+# K1..K4 edit the selected strip's input gain and the three fixed EQ bands
 turn K1 8
 wait 30
 expect gain 72
@@ -42,7 +45,7 @@ expect low 29
 tap SEL
 wait 30
 expect ch 1
-expect fx 20
+expect fx 21
 tap FX
 wait 30
 expect slot 1
@@ -76,7 +79,57 @@ expect hold 1
 tap REC
 wait 30
 expect hold 0
-# a long EDIT press opens the selected effect's four parameters on K1..K4
+# PLAY opens the LOOP page: K1..K4 edit channels 1..4, 16..1024 samples
+listen
+tap PLAY
+wait 30
+expect page 1
+said LOOP
+spin K1 2000
+wait 30
+expect loop0 1024
+spin K1 -2000
+wait 30
+expect loop0 16
+spin K1 235
+wait 30
+expect loop0 251
+spin K2 -2000
+wait 30
+expect loop1 16
+spin K2 261
+wait 30
+expect loop1 277
+shot loop.png
+tap PLAY
+wait 30
+expect page 0
+# B_SEQ opens the DRIFT page: K1 depth, K2 rate, K3 unit noise, K4 4x
+tap SEQ
+wait 30
+expect page 2
+said DRIFT
+spin K1 200
+wait 30
+expect drift_depth 100
+spin K2 200
+wait 30
+expect drift_rate 8
+spin K3 200
+wait 30
+expect unit_noise 100
+spin K4 1
+wait 30
+expect os_enable 1
+spin K4 1
+wait 30
+expect os_enable 0
+shot drift.png
+tap SEQ
+wait 30
+expect page 0
+# closing a page leaves the long EDIT PARAM page behavior intact
+listen
 press EDIT
 wait 700
 release EDIT
@@ -101,7 +154,13 @@ expect bpm 240
 expect gain 72
 expect low 29
 expect ch 0
+expect page 0
 expect pmode 0
+expect loop0 251
+expect loop1 277
+expect drift_depth 100
+expect drift_rate 8
+expect unit_noise 100
 expect dirty 0
 # the loop is already singing; capture it and check a strike perturbs but does not break it
 wav board.wav

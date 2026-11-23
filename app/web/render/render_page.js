@@ -1,6 +1,6 @@
 // NIMB-101 offline WAV renderer page.  The audio comes from app/render/render.c,
 // which calls the same engine.c as the firmware and the browser emulator.
-import createModule from "./render_wasm.js";
+import createModule from "./render_wasm.js?v=e2rework29";
 
 const $ = (id) => document.getElementById(id);
 const PHYSICAL_RATE = 44117;       // device: 750000/17 Hz; WAV headers need an integer
@@ -30,6 +30,22 @@ function applyPatch(name)
     api.fx(2, 0, 18, 80, 0, -8, 60, 0);     /* SUBFUZZ, with its sub octave */
   }
   api.apply();
+}
+
+function applyRenderSettings()
+{
+  for (let c = 0; c < 4; c++) {
+    const v = Number(document.getElementById("loop_t" + c).value) || 251;
+    api.loopTime(c, Math.max(16, Math.min(1024, v)));
+  }
+  api.drift(
+    Number(document.getElementById("drift_depth").value) || 0,
+    Number(document.getElementById("drift_rate").value) || 0,
+    Number(document.getElementById("drift_mode").value) || 0,
+    Number(document.getElementById("unit_noise").value) || 0,
+    document.getElementById("os_enable").checked ? 1 : 0
+  );
+  api.seed(Number(document.getElementById("seed").value) || 0x4E494D31);
 }
 
 function wavHeader(view, frames)
@@ -83,6 +99,7 @@ async function render()
   if (Array.isArray(window.nimbRenderEq)) {
     window.nimbRenderEq.forEach((e, c) => { if (e) api.eq(c, e[0], e[1], e[2]); });
   }
+  applyRenderSettings();
   if (typeof window.nimbRenderSetup === "function") window.nimbRenderSetup(api);
   setStatus("Rendering " + seconds.toFixed(1) + " s...");
 
@@ -147,7 +164,7 @@ async function render()
                                     (winRms[0] || 1e-9))).toFixed(1) + " dB" : "n/a";
   const hf = db(Math.sqrt(hpSq / Math.max(monoSq, 1e-12)));
   setStatus("Done. " + frames + " frames, " + api.mem() + " free pool blocks, " + wd +
-            " watchdog events. Peak " + db(peak) + ", RMS " + db(rms) +
+            " watchdog events, growth mask " + api.growth() + ". Peak " + db(peak) + ", RMS " + db(rms) +
             ". RMS/s: " + winRms.slice(0, 10).map(db).join(" -> ") +
             " (growth " + growth + "). >6 kHz share " + hf +
             ". Excitation: " + excitation + ".");
@@ -156,12 +173,22 @@ async function render()
 
 createModule().then((m) => {
   Module = m;
+  window.nimbModule = m;          // measurement hooks: HEAP access for quick sweeps
   api = {
     init: m.cwrap("nimb_offline_init", null, []),
     apply: m.cwrap("nimb_offline_apply", null, []),
     fx: m.cwrap("nimb_offline_patch", null, ["number", "number", "number", "number", "number", "number", "number", "number"]),
     loop: m.cwrap("nimb_offline_loop", null, ["number", "number", "number", "number", "number", "number", "number"]),
     eq: m.cwrap("nimb_offline_eq", null, ["number", "number", "number", "number"]),
+    loopTime: m.cwrap("nimb_offline_loop_time", null, ["number", "number"]),
+    mute: m.cwrap("nimb_offline_mute", null, ["number", "number"]),
+    drift: m.cwrap("nimb_offline_drift", null, ["number", "number", "number", "number", "number"]),
+    seed: m.cwrap("nimb_offline_seed", null, ["number"]),
+    growth: m.cwrap("nimb_offline_growth", "number", []),
+    debug: () => {
+      const p = m.cwrap("nimb_offline_debug", "number", [])();
+      return Array.from(new Float32Array(m.HEAP32.buffer, p, 12));
+    },
     inject: m.cwrap("nimb_offline_inject", null, ["number", "number"]),
     render: m.cwrap("nimb_offline_render", null, ["number", "number"]),
     block: m.cwrap("nimb_offline_block", "number", []),

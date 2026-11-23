@@ -9,7 +9,7 @@
 #define APP_NAME "NIMB-101"
 #define APP_SPLASH_RGB RGB(24, 26, 32)
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz */
-#define APP_CANVAS_PX (240u * 48u)       /* a strip, so the engine keeps the POOL for delay memory */
+#define APP_CANVAS_PX (240u * 60u)       /* one channel strip at a time; four blits fill the LCD */
 #define APP_TOUCH                        /* velocity and pressure from the keys (lib/touch.h) */
 #define APP_BLE_AT_BOOT 0
 

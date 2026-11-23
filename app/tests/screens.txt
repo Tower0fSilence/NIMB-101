@@ -21,6 +21,24 @@ press EDIT
 wait 700
 release EDIT
 wait 40
+# PLAY shows the four channel loop faders; K1 moves channel 1's loop
+tap PLAY
+wait 200
+shot screen-loop.png
+spin K1 60
+wait 200
+shot screen-loop-edit.png
+tap PLAY
+wait 40
+# B_SEQ shows the drift / noise / 4x rows
+tap SEQ
+wait 200
+shot screen-drift.png
+spin K2 1
+wait 200
+shot screen-drift-rate.png
+tap SEQ
+wait 40
 tap SEL
 turn PRESET 1
 wait 30

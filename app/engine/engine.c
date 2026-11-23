@@ -28,8 +28,8 @@
 #include "fastmath.h"
 #include <string.h>
 
-/* The linker's POOL is 0x54000 = 344,064 bytes.  A 240 x 48 canvas costs
- * 23,040 bytes and build.py keeps 8,192 bytes spare, so the largest round
+/* The linker's POOL is 0x54000 = 344,064 bytes.  A 240 x 60 canvas costs
+ * 14,400 bytes and build.py keeps 8,192 bytes spare, so the largest round
  * delay pool we can take is 304 KiB (311,296 B).  Sixteen E1 delay slots use
  * 16 * 12,288 = 196,608 B of it, leaving room for the E2 reverbs. */
 #define NIMB_POOL_BYTES   (304u * 1024u)
@@ -37,14 +37,27 @@
 #define NIMB_DLY_SAMPLES  8192u                    /* 0.512 s at 16 kHz */
 #define NIMB_DLY_BYTES    ((NIMB_DLY_SAMPLES * 3u) / 2u)
 
-/* The transport delay is part of the loop, not an effect slot.  These are the
- * digital equivalent of the analogue desk's limiter look-ahead: 15-21 ms at
- * 16 kHz puts the comb fundamentals around 47-64 Hz, so the resonant EQ selects
- * a low harmonic instead of a high whistle.  Prime lengths keep the strips
- * from locking to one pitch.  Four stereo packed 12-bit lines cost ~4 KiB. */
-#define NIMB_LOOP_MAX     337u
-#define NIMB_LOOP_BYTES   (((NIMB_LOOP_MAX + 1u) / 2u) * 3u)
-static const uint16_t loop_len[NIMB_CH] = { 251u, 277u, 307u, 337u };
+/* The feedback-path delay is the digital equivalent of a desk limiter's
+ * look-ahead line: short settings whistle high, long settings drone low.  It
+ * is a player-controlled 1..64 ms line, stored as dithered packed 12-bit
+ * audio.  Four stereo lines cost 12 KiB. */
+#define NIMB_LOOP_BYTES   (((NIMB_LOOP_LIMIT + 1u) / 2u) * 3u)
+
+/* Small-signal loop growth at the default gain/EQ/out settings, in dB per
+ * second.  Positive means a real desk would howl; the amplitude regulator
+ * then sets the final radius.  Gain and output knobs move the player away
+ * from this calibrated point in either direction. */
+#define NIMB_GROWTH_DB_S  120.0f
+
+/* The limiter ceiling is in Q11 units.  Like Lilliput's limiter, this is a
+ * gain process; the only hard clamp is a last-resort safety net. */
+#define NIMB_LIM_CEIL     900.0f
+
+/* Mains drift table.  50 Hz is the power frequency in most of the world;
+ * 60 Hz covers the other region.  Off and slow organic rates remain. */
+static const float DRIFT_RATES[NIMB_DRIFT_RATES_N] = {
+    0.0f, 0.1f, 0.5f, 1.0f, 5.0f, 10.0f, 25.0f, 50.0f, 60.0f
+};
 
 static uint8_t  nimb_fx_pool[NIMB_POOL_BYTES] __attribute__((aligned(4))) PLAT_POOL;
 static uint16_t nimb_pool_map[NIMB_POOL_BLKS];
@@ -62,18 +75,37 @@ typedef struct {
     uint16_t w;
     float    fb;
     float    wet;
+    float    qerr;                  /* private noise-shaping error, not shared */
 } nimb_fx_state_t;
 
 static nimb_bq        bq[NIMB_CH][3][2];
-static nimb_bq        loop_lp[NIMB_CH];       /* channel bandwidth inside the loop */
 static uint8_t        loop_mem[NIMB_CH][2][NIMB_LOOP_BYTES];
 static uint16_t       loop_w[NIMB_CH];
+static uint16_t       loop_len[NIMB_CH];      /* runtime, from the settings */
 static int16_t        next_l[NIMB_CH], next_r[NIMB_CH]; /* one synchronous tick */
+static float          qerr_l[NIMB_CH], qerr_r[NIMB_CH];
 static float          seed_lp[NIMB_CH][2];
 static float          dc_x[NIMB_CH][2], dc_y[NIMB_CH][2];
 static float          fx_z[NIMB_CH][NIMB_SLOTS];
 static float          fx_a[NIMB_CH][NIMB_SLOTS];
 static nimb_fx_state_t fx[NIMB_CH][NIMB_SLOTS];
+
+/* Per-channel loop regulation and the small-signal calibration trim. */
+static float    loop_cal[NIMB_CH];
+static float    loop_env[NIMB_CH];
+static float    loop_gain[NIMB_CH];
+static uint16_t loop_hold[NIMB_CH];
+static float    growth_s[NIMB_CH];              /* estimated dB/s, for UI/renders */
+static float    cal_eq[NIMB_CH], cal_fx[NIMB_CH]; /* calibration components */
+
+/* Adjustable drift: a periodic mains-shaped walk or a slow bounded OU walk.
+ * The EQ base values are kept so its centre can be detuned without losing
+ * the player's knob positions. */
+static int8_t   eq_base[NIMB_CH][3];
+static float    drift_v[NIMB_CH];
+static float    drift_phase;
+static float    drift_ou[NIMB_CH];
+static uint32_t drift_div;
 
 /* The dirt models share five topologies; every channel and slot keeps its own
  * filters and sub-octave divider, so the same model can appear four times per
@@ -81,14 +113,28 @@ static nimb_fx_state_t fx[NIMB_CH][NIMB_SLOTS];
 typedef struct {
     float drive, level, bias, limit;
     float hp_a, lp_a, tone_a;
+    float ap_a[2];                  /* fixed all-pass phase colour of the model */
     float mix;                      /* fuzz tone tilt, or the sub-octave amount */
+    /* The phase shifter has its own LFO inside the insert.  It is an effect
+     * control source, not a second oscillator voice or a synth engine. */
+    float ph_rate, ph_depth, ph_res, ph_lo, ph_span;
     uint8_t topo;
 } nimb_dirt_cfg_t;
+
+#define NIMB_PHASE_STAGES 6u
 
 typedef struct {
     float hp, lp, tone;             /* one-pole states */
     float sub_lp, sub_prev, env;    /* the sub-octave tracker */
     int8_t sub_flip;
+    float os_prev;                  /* 4x clipper: previous baseband input */
+    float os_hist[9];               /* 4x clipper: decimation FIR history */
+    uint8_t os_init;
+    float nz_pink, nz_brown;        /* this insert's own noise colour */
+    float ph_ap[NIMB_PHASE_STAGES]; /* smoothed all-pass coefficients */
+    float ph_z[NIMB_PHASE_STAGES];  /* all-pass states */
+    float ph_phase;                 /* internal LFO phase, turns */
+    uint8_t ph_ctrl;                /* coefficient-update divider */
 } nimb_dirt_state_t;
 
 static nimb_dirt_cfg_t   dcfg[NIMB_CH][NIMB_SLOTS];
@@ -101,8 +147,8 @@ static float          ingain[NIMB_CH], outgain[NIMB_CH];
 static float          spread_l[NIMB_CH], spread_r[NIMB_CH];
 static float          mx[NIMB_CH][NIMB_CH];
 
+static uint32_t  engine_seed = 0x4E494D31u;
 static uint32_t  rng = 0x4E494D31u;
-static float     qerr;                      /* previous 12-bit quantisation error */
 static uint32_t  phase;                     /* 0..135: output-rate fractional index */
 static float     hist_l[5], hist_r[5];      /* oldest .. newest, catmull uses [1..4] */
 static nimb_bq    out_lp[2];                /* two-pole output reconstruction */
@@ -111,7 +157,7 @@ static float     internal_l, internal_r;
 static uint32_t  watchdog_events;
 static uint8_t   hist_ready;
 
-static int16_t q11_quant(float x);          /* delay storage uses it before its definition */
+static int16_t q11_quant(float x, float *err); /* delay storage uses it before its definition */
 
 static uint32_t  taps[4];
 static uint8_t   tap_n, tap_i;
@@ -212,17 +258,37 @@ static void delay_write(nimb_fx_state_t *d, uint16_t idx, int16_t s)
 
 /* Short feedback-path delay.  Packed exactly like the FX delay memory: two
  * 12-bit samples in three bytes.  The read position is the current write
- * position, i.e. the oldest sample in the ring. */
-static int16_t loop_read(uint32_t c, uint32_t side)
+ * position, i.e. the oldest sample in the ring.  A second tap one sample older
+ * lets drift interpolate the line continuously instead of stepping in whole
+ * samples. */
+static int16_t loop_read_at(uint32_t c, uint32_t side, uint16_t idx)
 {
     const uint8_t *p = loop_mem[c][side];
-    uint16_t idx = loop_w[c], v;
-    uint32_t off = ((uint32_t)idx >> 1u) * 3u;
+    uint32_t off;
+    uint16_t v;
+    if (idx >= loop_len[c]) idx = (uint16_t)(((uint32_t)idx + loop_len[c] - 1u) % loop_len[c]);
+    off = ((uint32_t)idx >> 1u) * 3u;
     if (idx & 1u)
         v = (uint16_t)(((uint16_t)(p[off + 1u] & 0x0Fu) << 8u) | p[off + 2u]);
     else
         v = (uint16_t)(((uint16_t)p[off] << 4u) | (p[off + 1u] >> 4u));
     return unpack12(v);
+}
+
+static int16_t loop_read(uint32_t c, uint32_t side)
+{
+    return loop_read_at(c, side, loop_w[c]);
+}
+
+static float loop_read_frac(uint32_t c, uint32_t side, float frac)
+{
+    float now = (float)loop_read_at(c, side, loop_w[c]);
+    if (frac <= 0.0f) return now;
+    {
+        uint16_t older = (uint16_t)(loop_w[c] ? loop_w[c] - 1u : loop_len[c] - 1u);
+        float prev = (float)loop_read_at(c, side, older);
+        return now + frac * (prev - now);
+    }
 }
 
 static void loop_write(uint32_t c, uint32_t side, int16_t s)
@@ -241,8 +307,12 @@ static void loop_write(uint32_t c, uint32_t side, int16_t s)
 
 static uint16_t delay_len(int8_t p)
 {
-    uint32_t n = 256u + (uint32_t)(p + 127) * 31u;
-    if (n > NIMB_DLY_SAMPLES) n = NIMB_DLY_SAMPLES;
+    /* The insert is in the feedback path, so its time has to be in the same
+     * 1..64 ms range as a channel loop.  The old 0.5 s mapping spanned hundreds
+     * of combs per knob step and the resonant EQ pinned one tooth: the TIME
+     * knob moved hiss, not pitch.  Four samples per step is audible. */
+    uint32_t n = (uint32_t)(p + 127) * 4u + NIMB_LOOP_MIN;
+    if (n > NIMB_LOOP_LIMIT) n = NIMB_LOOP_LIMIT;
     return (uint16_t)n;
 }
 
@@ -266,7 +336,7 @@ static float delay_process(nimb_fx_state_t *d, float x)
     if (!d->block || d->block == 0xFFFFu || !d->len)
         return x;                            /* allocation failed: straight wire */
     y = delay_read(d, d->w);
-    delay_write(d, d->w, q11_quant(x + d->fb * (float)y));
+    delay_write(d, d->w, q11_quant(x + d->fb * (float)y, &d->qerr));
     if (++d->w >= d->len) d->w = 0;
     return x + d->wet * ((float)y - x);      /* stay floating until the loop write */
 }
@@ -286,7 +356,7 @@ static int bad_float(float x)
     return (b.u & 0x7F800000u) == 0x7F800000u;
 }
 
-static int16_t q11_quant(float x)
+static int16_t q11_quant(float x, float *err)
 {
     int32_t v;
     float shaped, d;
@@ -294,13 +364,13 @@ static int16_t q11_quant(float x)
     if (bad_float(x)) { watchdog_events++; return 0; }
     a = rnd(); c = rnd();
     d = 0.5f * (float)((int32_t)(a >> 31) - (int32_t)(c >> 31)); /* +/-0.5 LSB TPDF */
-    shaped = x + 0.5f * qerr + d;                  /* gentle first-order shaping */
+    shaped = x + 0.5f * *err + d;                  /* gentle first-order shaping */
     v = (int32_t)(shaped + (shaped >= 0.0f ? 0.5f : -0.5f));
     if (v > NIMB_Q11_MAX) v = NIMB_Q11_MAX;
     else if (v < NIMB_Q11_MIN) v = NIMB_Q11_MIN;
-    qerr = x - (float)v;                           /* error fed to the next sample */
-    if (qerr > 1.0f) qerr = 1.0f;
-    else if (qerr < -1.0f) qerr = -1.0f;
+    *err = x - (float)v;                           /* private error feedback */
+    if (*err > 1.0f) *err = 1.0f;
+    else if (*err < -1.0f) *err = -1.0f;
     return (int16_t)v;
 }
 
@@ -377,14 +447,19 @@ static void bq_peak_q_calc(nimb_bq *b, float fc, float db, float q)
     b->a1 = a1 / a0; b->a2 = a2 / a0;
 }
 
-static void bq_eq_band(nimb_bq *b, int8_t knob, float fmin, float octaves)
+static void bq_eq_band_calc(nimb_bq *b, int8_t knob, float fmin, float octaves, float detune)
 {
     float u = ((float)knob + 127.0f) / 254.0f;
-    float fc = fmin * fm_exp2f(u * octaves);
+    float fc = fmin * fm_exp2f(u * octaves + detune);
     float db = (float)knob * 0.14f;               /* -17.8 .. +17.8 dB */
     float q = 1.5f + 14.0f * (db > 0.0f ? db / 18.0f : 0.0f);
     if (fc > 6500.0f) fc = 6500.0f;
     bq_peak_q_calc(b, fc, db, q);
+}
+
+static void bq_eq_band(nimb_bq *b, int8_t knob, float fmin, float octaves)
+{
+    bq_eq_band_calc(b, knob, fmin, octaves, 0.0f);
     b->z1 = b->z2 = 0.0f;
 }
 
@@ -433,7 +508,7 @@ static void bq_highshelf(nimb_bq *b, float fc, float db)
 /* -------------------------------------------------------------- catalogue --- */
 
 enum { TOPO_NONE, TOPO_CLEAN, TOPO_TREBLE, TOPO_SOFT, TOPO_HARD, TOPO_FUZZ, TOPO_SUB,
-       TOPO_LP, TOPO_DLY };
+       TOPO_LP, TOPO_DLY, TOPO_PHASE };
 
 typedef struct {
     const char *name;
@@ -513,6 +588,33 @@ static const nimb_fx_info_t FX_INFO[NIMB_FX_N] = {
         .pd = {80, 0, 0, 0}, .topo = TOPO_LP },
     [NIMB_FX_DLY] = { .name = "DLY1", .pn = {"TIME", "FB", "MIX", ""},
         .pd = {40, 90, 96, 0}, .topo = TOPO_DLY },
+    [NIMB_FX_PHASE] = { .name = "PHASE", .pn = {"RATE", "DEPTH", "RES", "TONE"},
+        .pd = {20, 127, 64, 40}, .topo = TOPO_PHASE },
+};
+
+/* Real pedals are not just different gains: their input and output coupling
+ * networks leave a different phase slope.  In a no-input loop that slope picks
+ * the resonator, so give each model its own small, fixed all-pass colour.  The
+ * values are deliberately gentle - they move the tooth, not replace it. */
+static const float MODEL_PHASE[NIMB_FX_N][2] = {
+    [NIMB_FX_CLEAN]    = {  0.00f,  0.00f },
+    [NIMB_FX_TREBLE]   = { -0.55f, -0.30f },
+    [NIMB_FX_SCREAMER] = {  0.75f,  0.38f },
+    [NIMB_FX_KLON]     = { -0.75f, -0.38f },
+    [NIMB_FX_OCD]      = {  0.70f,  0.35f },
+    [NIMB_FX_OD250]    = { -0.45f, -0.20f },
+    [NIMB_FX_DISTP]    = { -0.25f, -0.12f },
+    [NIMB_FX_RODENT]   = {  0.00f,  0.00f },
+    [NIMB_FX_DS1]      = {  0.25f,  0.12f },
+    [NIMB_FX_HM1]      = {  0.85f,  0.45f },
+    [NIMB_FX_CHAINSAW] = {  0.90f,  0.50f },
+    [NIMB_FX_METAL]    = {  0.00f,  0.00f },
+    [NIMB_FX_BROWN]    = {  0.60f,  0.30f },
+    [NIMB_FX_VH4]      = {  0.50f,  0.25f },
+    [NIMB_FX_MUFF]     = { -0.50f, -0.25f },
+    [NIMB_FX_FACE]     = { -0.65f, -0.35f },
+    [NIMB_FX_BENDER]   = { -0.80f, -0.45f },
+    [NIMB_FX_SUBFUZZ]  = {  0.00f,  0.00f },
 };
 
 static const nimb_fx_info_t *info_of(uint8_t type)
@@ -549,6 +651,100 @@ static float op1_a(float fc)
     return 1.0f - fm_expf(-FM_TWO_PI * fc / (float)NIMB_RATE);
 }
 
+/* -------------------------------------------------------------- phaser DSP --- */
+
+/* First-order all-pass, H(z) = (a + z^-1) / (1 + a z^-1).  Its magnitude is
+ * exactly one; only the phase moves.  fm_tanf keeps the coefficient accurate
+ * near 4 kHz, where the pole is close to the unit circle at this rate. */
+static float phase_ap_a(float fc)
+{
+    float t;
+    if (fc < 30.0f) fc = 30.0f;
+    else if (fc > 7000.0f) fc = 7000.0f;
+    t = fm_tanf(FM_PI * fc / (float)NIMB_RATE);
+    return (1.0f - t) / (1.0f + t);
+}
+
+/* Direct-form all-pass section.  Magnitude is one for any |a| < 1. */
+static float ap1_run(float *z, float a, float x)
+{
+    float y = a * x + *z;
+    *z = x - a * y;
+    return y;
+}
+
+/* A fixed a=0 all-pass is just a unit delay, which would detune every model.
+ * Blend from the dry signal with the coefficient itself so "no colour" really
+ * is a straight wire and larger coefficients give more phase slope. */
+static float ap1_colour(float *z, float a, float x)
+{
+    float y = ap1_run(z, a, x);
+    return x + (a / 0.92f) * (y - x);
+}
+
+static void phase_config(uint32_t c, uint32_t s, const int8_t p[4])
+{
+    nimb_dirt_cfg_t *g = &dcfg[c][s];
+    float u0 = ((float)p[0] + 127.0f) / 254.0f;
+    float u1 = ((float)p[1] + 127.0f) / 254.0f;
+    float u2 = ((float)p[2] + 127.0f) / 254.0f;
+    float u3 = ((float)p[3] + 127.0f) / 254.0f;
+    float hi;
+
+    g->topo = TOPO_PHASE;
+    /* 0.05..2 Hz.  The LFO belongs to the insert, like the motor in a real
+     * phaser pedal; it is not a separate voice or a synth engine. */
+    g->ph_rate  = 0.05f * fm_exp2f(u0 * 5.3f);
+    g->ph_depth = 0.10f + 0.90f * u1;
+    g->ph_res   = u2;
+    g->ph_lo    = 140.0f * fm_exp2f(u3 * 4.0f);
+    if (g->ph_lo > 1800.0f) g->ph_lo = 1800.0f;
+    /* A real pedal's sweep is wide enough to move the notch, but in a feedback
+     * loop too wide a range just hops between adjacent comb modes. */
+    hi = g->ph_lo * (1.4f + 4.0f * g->ph_depth);
+    if (hi > 7200.0f) hi = 7200.0f;
+    g->ph_span = fm_log2f(hi / g->ph_lo);
+}
+
+/* Six staggered all-pass sections sweep together.  The phase response gives
+ * the feedback loop a movable resonance; the small dry blend makes the sweep
+ * audible even when the loop is below unity. */
+static float phase_process(uint32_t c, uint32_t s, float x)
+{
+    nimb_dirt_cfg_t *g = &dcfg[c][s];
+    nimb_dirt_state_t *d = &dst[c][s];
+    float dry = x;
+    uint32_t i;
+
+    d->ph_phase += g->ph_rate / (float)NIMB_RATE;
+    if (d->ph_phase >= 1.0f) d->ph_phase -= 1.0f;
+
+    if (++d->ph_ctrl >= 8u) {
+        float sw = fm_sin_turns(d->ph_phase);
+        float u = 0.5f + 0.5f * sw * g->ph_depth;
+        float center = g->ph_lo * fm_exp2f(u * g->ph_span);
+        d->ph_ctrl = 0;
+        for (i = 0; i < NIMB_PHASE_STAGES; i++) {
+            float off = ((float)i - 0.5f * (float)(NIMB_PHASE_STAGES - 1u)) * 0.30f;
+            float fc = center * fm_exp2f(off);
+            float a = phase_ap_a(fc);
+            /* RES nudges the poles towards the unit circle: steeper phase,
+             * still unity magnitude and still unconditionally stable. */
+            a *= 0.88f + 0.11f * g->ph_res;
+            if (a > 0.97f) a = 0.97f;
+            else if (a < -0.97f) a = -0.97f;
+            d->ph_ap[i] += 0.25f * (a - d->ph_ap[i]);
+        }
+    }
+
+    for (i = 0; i < NIMB_PHASE_STAGES; i++)
+        x = ap1_run(&d->ph_z[i], d->ph_ap[i], x);
+    {
+        float wet = 0.35f + 0.60f * g->ph_depth;
+        return (1.0f - wet) * dry + wet * x;
+    }
+}
+
 static void dirt_config(uint32_t c, uint32_t s, uint8_t type, const int8_t p[4])
 {
     const nimb_fx_info_t *f = info_of(type);
@@ -570,6 +766,14 @@ static void dirt_config(uint32_t c, uint32_t s, uint8_t type, const int8_t p[4])
     fc = 350.0f * fm_exp2f(u1 * 4.2f);
     if (fc > 7200.0f) fc = 7200.0f;
     g->tone_a = op1_a(fc);
+    /* The tone knob also tilts the coupling-network phase, so the resonator
+     * glides with the knob instead of only changing its amplitude. */
+    g->ap_a[0] = MODEL_PHASE[type][0] * (0.65f + 0.70f * u1);
+    g->ap_a[1] = MODEL_PHASE[type][1] * (0.65f + 0.70f * u1);
+    if (g->ap_a[0] > 0.92f) g->ap_a[0] = 0.92f;
+    else if (g->ap_a[0] < -0.92f) g->ap_a[0] = -0.92f;
+    if (g->ap_a[1] > 0.92f) g->ap_a[1] = 0.92f;
+    else if (g->ap_a[1] < -0.92f) g->ap_a[1] = -0.92f;
     g->mix = u1;
     if (f->topo == TOPO_FUZZ) g->bias += (u3 - 0.5f) * 0.40f;
     if (f->topo == TOPO_SUB)  g->mix = u3;
@@ -591,6 +795,152 @@ static void dirt_config(uint32_t c, uint32_t s, uint8_t type, const int8_t p[4])
     }
 }
 
+/* Re-centre the three fixed EQ bands around the player's knob positions.  The
+ * detune is in octaves and is applied at a slow control rate so the biquad
+ * coefficients do not chatter at audio rate. */
+static void eq_detune(uint32_t c, float oct)
+{
+    bq_eq_band_calc(&bq[c][0][0], eq_base[c][0],  50.0f, 3.0f, oct);
+    bq_eq_band_calc(&bq[c][0][1], eq_base[c][1],  50.0f, 3.0f, oct);
+    bq_eq_band_calc(&bq[c][1][0], eq_base[c][1], 120.0f, 4.2f, oct);
+    bq_eq_band_calc(&bq[c][1][1], eq_base[c][1], 120.0f, 4.2f, oct);
+    bq_eq_band_calc(&bq[c][2][0], eq_base[c][2], 1200.0f, 2.8f, oct);
+    bq_eq_band_calc(&bq[c][2][1], eq_base[c][2], 1200.0f, 2.8f, oct);
+}
+
+/* Drift is a control signal, not a voice.  Its depth scales both loop gain and
+ * a tiny EQ detune, so a real desk's instability moves the whole resonator
+ * rather than adding a 'synth LFO' on top of it. */
+static void update_drift(void)
+{
+    uint32_t c;
+    float depth = (float)cfg.drift_depth / 100.0f;
+    uint32_t rate = cfg.drift_rate;
+
+    if (rate == 0u || depth == 0.0f) {
+        for (c = 0; c < NIMB_CH; c++) drift_v[c] = 0.0f;
+        return;
+    }
+    if (cfg.drift_mode == NIMB_DRIFT_HUM) {
+        float f = DRIFT_RATES[rate];
+        drift_phase += f / (float)NIMB_RATE;
+        if (drift_phase >= 1.0f) drift_phase -= 1.0f;
+        for (c = 0; c < NIMB_CH; c++) {
+            float ph = drift_phase + (float)c * 0.17f;
+            float w;
+            if (ph >= 1.0f) ph -= 1.0f;
+            w = FM_TWO_PI * ph;
+            /* Mains hum is not a sine: the 2nd and 3rd harmonics matter. */
+            drift_v[c] = (5.0f * fm_sinf(w) + 3.0f * fm_sinf(2.0f * w)
+                          + 2.0f * fm_sinf(3.0f * w)) / 10.0f;
+        }
+    } else {
+        float f = DRIFT_RATES[rate];
+        float a = fm_expf(-FM_TWO_PI * f / (float)NIMB_RATE);
+        float innov = fm_sqrtf(1.0f - a * a)
+                    * ((float)((int32_t)(rnd() & 0xFFFFu) - 32768) / 32768.0f);
+        for (c = 0; c < NIMB_CH; c++) {
+            drift_ou[c] = a * drift_ou[c] + innov;
+            if (drift_ou[c] > 1.0f) drift_ou[c] = 1.0f;
+            else if (drift_ou[c] < -1.0f) drift_ou[c] = -1.0f;
+            drift_v[c] = drift_ou[c];
+        }
+    }
+    if (++drift_div >= 8u) {
+        drift_div = 0;
+        for (c = 0; c < NIMB_CH; c++)
+            eq_detune(c, drift_v[c] * depth * 0.08f);
+    }
+}
+
+/* Every insert has its own hiss source.  It is added after the unit, so the
+ * next insert amplifies and colours it exactly as it would on a real board.
+ * A bypassed or empty slot contributes nothing. */
+static float unit_noise(uint32_t c, uint32_t s, uint8_t type)
+{
+    nimb_dirt_state_t *d = &dst[c][s];
+    const nimb_fx_info_t *f = info_of(type);
+    float white, v, scale;
+    if (!cfg.unit_noise) return 0.0f;
+    white = (float)((int32_t)(rnd() & 0xFFFFu) - 32768) / 32768.0f;
+    switch (f->topo) {
+    case TOPO_FUZZ:
+    case TOPO_SUB:
+        d->nz_brown = 0.995f * d->nz_brown + 0.035f * white;
+        v = 3.0f * d->nz_brown;
+        scale = 1.2f;
+        break;
+    case TOPO_CLEAN:
+    case TOPO_TREBLE:
+        d->nz_pink += 0.05f * (white - d->nz_pink);
+        v = 0.35f * white + 0.65f * d->nz_pink;
+        scale = 0.35f;
+        break;
+    case TOPO_LP:
+    case TOPO_DLY:
+        v = white;
+        scale = 0.15f;
+        break;
+    default:
+        d->nz_pink += 0.12f * (white - d->nz_pink);
+        v = 0.45f * white + 0.55f * d->nz_pink;
+        scale = 1.0f;
+        break;
+    }
+    return v * ((float)cfg.unit_noise / 100.0f) * scale * 2.5f;
+}
+
+/* One nonlinear stage at the oversampled rate.  Hard clipping uses a true
+ * clamp; the other models keep their soft transfer curve. */
+static float clip_stage(float s, const nimb_dirt_cfg_t *g)
+{
+    switch (g->topo) {
+    case TOPO_HARD:
+        {
+            float lim = g->limit * (float)NIMB_Q11_MAX;
+            if (s > lim) return lim;
+            if (s < -lim) return -lim;
+            return s;
+        }
+    case TOPO_SOFT:
+        return softclip(s + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
+    case TOPO_FUZZ:
+        s = softclip(s + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
+        return softclip(s * 2.0f);
+    case TOPO_SUB:
+        return softclip(s + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
+    default:
+        return softclip(s);
+    }
+}
+
+/* 4x only inside the clipper.  Linear interpolation restores the four
+ * sub-samples, and a 9-tap lowpass decimator keeps clipped harmonics from
+ * folding back into a fixed 4.7 kHz whistle.  Loop memory stays 16 kHz. */
+static float clip_run(float x, const nimb_dirt_cfg_t *g, nimb_dirt_state_t *d)
+{
+    static const float FIR[9] = {
+        0.000000f, 0.013475f, 0.097598f, 0.235621f, 0.306612f,
+        0.235621f, 0.097598f, 0.013475f, 0.000000f
+    };
+    float prev = d->os_prev, y = 0.0f;
+    uint32_t k, i;
+    if (!cfg.os_enable) return clip_stage(x, g);
+    d->os_prev = x;
+    if (!d->os_init) {
+        for (i = 0; i < 9u; i++) d->os_hist[i] = clip_stage(prev, g);
+        d->os_init = 1;
+    }
+    for (k = 0; k < 4u; k++) {
+        float sub = prev + (x - prev) * (0.25f * (float)(k + 1u));
+        float c = clip_stage(sub, g);
+        for (i = 0; i < 8u; i++) d->os_hist[i] = d->os_hist[i + 1u];
+        d->os_hist[8u] = c;
+    }
+    for (i = 0; i < 9u; i++) y += FIR[i] * d->os_hist[i];
+    return y;
+}
+
 static float dirt_process(uint32_t c, uint32_t s, float x)
 {
     nimb_dirt_cfg_t *g = &dcfg[c][s];
@@ -599,36 +949,28 @@ static float dirt_process(uint32_t c, uint32_t s, float x)
 
     switch (g->topo) {
     case TOPO_CLEAN:
-        y = softclip(x * g->drive);
+        y = clip_run(x * g->drive, g, d);
         y = op1(&d->tone, g->tone_a, y);
         break;
     case TOPO_TREBLE:
         y = x - op1(&d->hp, g->hp_a, x);
-        y = softclip(y * g->drive);
+        y = clip_run(y * g->drive, g, d);
         y = op1(&d->tone, g->tone_a, y);
         break;
     case TOPO_SOFT:
         y = x - op1(&d->hp, g->hp_a, x);
-        y *= g->drive;
-        y = softclip(y + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
+        y = clip_run(y * g->drive, g, d);
         y = op1(&d->lp, g->lp_a, y);
         y = op1(&d->tone, g->tone_a, y);
         break;
     case TOPO_HARD:
         y = x - op1(&d->hp, g->hp_a, x);
-        y *= g->drive;
-        {
-            float lim = g->limit * (float)NIMB_Q11_MAX;
-            if (y > lim) y = lim;
-            else if (y < -lim) y = -lim;
-        }
+        y = clip_run(y * g->drive, g, d);
         y = op1(&d->lp, g->lp_a, y);
         y = op1(&d->tone, g->tone_a, y);
         break;
     case TOPO_FUZZ:
-        y = x * g->drive;
-        y = softclip(y + g->bias * 1500.0f) - softclip(g->bias * 1500.0f);
-        y = softclip(y * 2.0f);
+        y = clip_run(x * g->drive, g, d);
         y = op1(&d->lp, g->lp_a, y);
         {
             float lo = op1(&d->tone, g->tone_a, y);
@@ -636,7 +978,7 @@ static float dirt_process(uint32_t c, uint32_t s, float x)
         }
         break;
     case TOPO_SUB:
-        y = softclip(x * g->drive);
+        y = clip_run(x * g->drive, g, d);
         y = op1(&d->lp, g->lp_a, y);
         {
             float track = op1(&d->sub_lp, 0.35f, y);
@@ -660,6 +1002,8 @@ static float dirt_process(uint32_t c, uint32_t s, float x)
     default:
         return x;
     }
+    y = ap1_colour(&d->ph_z[0], g->ap_a[0], y);
+    y = ap1_colour(&d->ph_z[1], g->ap_a[1], y);
     y = bq_run(&dirt_eq[c][s], y);
     return y * g->level;
 }
@@ -697,6 +1041,17 @@ void nimb_engine_defaults(nimb_settings_t *s)
     nimb_fx_defaults(NIMB_FX_DLY, s->ch[1].fxparam[0]);
     s->ch[2].fxtype[0] = NIMB_FX_SUBFUZZ;
     nimb_fx_defaults(NIMB_FX_SUBFUZZ, s->ch[2].fxparam[0]);
+
+    /* Incommensurate loop lengths give the four strips different combs. */
+    s->loop[0] = 251u;
+    s->loop[1] = 277u;
+    s->loop[2] = 307u;
+    s->loop[3] = 337u;
+    s->drift_depth = 8u;                        /* subtle, not a wobble */
+    s->drift_rate = (uint8_t)NIMB_DRIFT_RATE_DEFAULT; /* 50 Hz mains */
+    s->drift_mode = NIMB_DRIFT_HUM;
+    s->unit_noise = 25u;                        /* audible below unity */
+    s->os_enable = 1u;                          /* 4x clippers on */
 }
 
 int nimb_engine_valid(const nimb_settings_t *s)
@@ -720,16 +1075,102 @@ int nimb_engine_valid(const nimb_settings_t *s)
             for (j = 0; j < 4u; j++)
                 if (s->ch[c].fxparam[i][j] < -127 || s->ch[c].fxparam[i][j] > 127) return 0;
         }
+        if (s->loop[c] < NIMB_LOOP_MIN || s->loop[c] > NIMB_LOOP_LIMIT) return 0;
     }
+    if (s->drift_depth > 100u || s->drift_rate >= NIMB_DRIFT_RATES_N ||
+        s->drift_mode > NIMB_DRIFT_OU || s->unit_noise > 100u || s->os_enable > 1u)
+        return 0;
     return 1;
+}
+
+/* Small-signal gain of the insert chain.  The calibration below cancels the
+ * unit's fixed drive so the DRIVE knob changes clipping, not loop radius, but
+ * it deliberately leaves LEVEL out: a pedal's output knob is a real loop-gain
+ * control, so turning it down must be able to take a strip subcritical. */
+static float insert_small_gain(uint32_t c, const nimb_settings_t *s)
+{
+    float g = 1.0f;
+    uint32_t sidx;
+    for (sidx = 0; sidx < NIMB_SLOTS; sidx++) {
+        uint8_t type = s->ch[c].fxtype[sidx];
+        float v;
+        if (s->ch[c].bypass[sidx] || type == NIMB_FX_NONE) continue;
+        if (type >= NIMB_FX_CLEAN && type < NIMB_FX_LP1) {
+            v = fm_fabsf(dcfg[c][sidx].drive);
+            if (v < 0.01f) v = 0.01f;
+            else if (v > 8.0f) v = 8.0f;
+            g *= v;
+        } else if (type == NIMB_FX_PHASE) {
+            /* Dry/wet all-pass never exceeds unity and dips a little at the
+             * moving notch; leave headroom so the loop still finds unity. */
+            g *= 0.80f;
+        }
+    }
+    if (g < 0.01f) g = 0.01f;
+    else if (g > 8.0f) g = 8.0f;
+    return g;
+}
+
+/* Gain compensation above must not change a model's character, so it cancels
+ * out of loop_cal.  The real loop gain also depends on each unit's coupling
+ * filters and clipping curve: soft/hard-clipping pedals lose far more at the
+ * selected comb tooth than a clean boost does.  These measured trims put every
+ * model past unity when it is the only active strip, without changing its
+ * topology or its knob mapping. */
+static const float MODEL_BOOST[NIMB_FX_N] = {
+    [NIMB_FX_CLEAN]    =    0.0f,
+    [NIMB_FX_TREBLE]   =  500.0f,
+    [NIMB_FX_SCREAMER] = 1250.0f,
+    [NIMB_FX_KLON]     =  800.0f,
+    [NIMB_FX_RODENT]   = 1000.0f,
+    [NIMB_FX_DS1]      = 1000.0f,
+    [NIMB_FX_DISTP]    = 1000.0f,
+    [NIMB_FX_OD250]    = 1000.0f,
+    [NIMB_FX_OCD]      = 1000.0f,
+    [NIMB_FX_HM1]      = 1000.0f,
+    [NIMB_FX_CHAINSAW] =    0.0f,
+    [NIMB_FX_METAL]    = 1500.0f,
+    [NIMB_FX_BROWN]    = 1000.0f,
+    [NIMB_FX_VH4]      = 1000.0f,
+    [NIMB_FX_MUFF]     =    0.0f,
+    [NIMB_FX_FACE]     =    0.0f,
+    [NIMB_FX_BENDER]   =    0.0f,
+    [NIMB_FX_SUBFUZZ]  = 1500.0f,
+    [NIMB_FX_LP1]      =    0.0f,
+    [NIMB_FX_DLY]      = 1000.0f,
+    [NIMB_FX_PHASE]    =    0.0f,
+};
+
+static float insert_target_boost(uint32_t c, const nimb_settings_t *s)
+{
+    uint32_t sidx;
+    float boost = 0.0f;
+    for (sidx = 0; sidx < NIMB_SLOTS; sidx++) {
+        uint8_t type = s->ch[c].fxtype[sidx];
+        if (s->ch[c].bypass[sidx] || type == NIMB_FX_NONE) continue;
+        boost += MODEL_BOOST[type];
+    }
+    return boost;
 }
 
 void nimb_engine_apply(const nimb_settings_t *s)
 {
     uint32_t c, i, sidx;
+    int os_changed = (cfg.os_enable != s->os_enable);
+
     for (c = 0; c < NIMB_CH; c++) {
+        if (loop_len[c] != s->loop[c]) {
+            loop_len[c] = s->loop[c];
+            memset(loop_mem[c], 0, sizeof loop_mem[c]);
+            loop_w[c] = 0;
+            loop_env[c] = 0.0f;
+            loop_gain[c] = 1.0f;
+            loop_hold[c] = 0;
+        }
         for (sidx = 0; sidx < NIMB_SLOTS; sidx++) {
             uint8_t want = s->ch[c].fxtype[sidx];
+            uint8_t changed = (want != cfg.ch[c].fxtype[sidx]) ||
+                              (s->ch[c].bypass[sidx] && !cfg.ch[c].bypass[sidx]);
             if (want == NIMB_FX_DLY) {
                 if (!fx[c][sidx].block) {
                     uint16_t blk;
@@ -737,6 +1178,7 @@ void nimb_engine_apply(const nimb_settings_t *s)
                         fx[c][sidx].block = blk;
                         fx[c][sidx].len = NIMB_DLY_SAMPLES;
                         fx[c][sidx].w = 0;
+                        fx[c][sidx].qerr = 0.0f;
                         memset(nimb_pool_ptr(blk), 0, NIMB_DLY_BYTES);
                     } else {
                         fx[c][sidx].block = 0xFFFFu;    /* out of memory: hard-wire it */
@@ -751,12 +1193,20 @@ void nimb_engine_apply(const nimb_settings_t *s)
             }
             if (want >= NIMB_FX_CLEAN && want < NIMB_FX_LP1)
                 dirt_config(c, sidx, want, s->ch[c].fxparam[sidx]);
-            if (want != cfg.ch[c].fxtype[sidx] ||
-                (s->ch[c].bypass[sidx] && !cfg.ch[c].bypass[sidx])) {
+            if (want == NIMB_FX_PHASE)
+                phase_config(c, sidx, s->ch[c].fxparam[sidx]);
+            if (changed || os_changed) {
                 fx_z[c][sidx] = 0.0f;                  /* private state, reset on a change of insert */
                 dst[c][sidx].hp = dst[c][sidx].lp = dst[c][sidx].tone = 0.0f;
                 dst[c][sidx].sub_lp = dst[c][sidx].sub_prev = dst[c][sidx].env = 0.0f;
                 dst[c][sidx].sub_flip = 1;
+                dst[c][sidx].os_prev = 0.0f;
+                dst[c][sidx].os_init = 0;
+                memset(dst[c][sidx].os_hist, 0, sizeof dst[c][sidx].os_hist);
+                memset(dst[c][sidx].ph_ap, 0, sizeof dst[c][sidx].ph_ap);
+                memset(dst[c][sidx].ph_z, 0, sizeof dst[c][sidx].ph_z);
+                dst[c][sidx].ph_phase = 0.0f;
+                dst[c][sidx].ph_ctrl = 0;
                 dirt_eq[c][sidx].z1 = dirt_eq[c][sidx].z2 = 0.0f;
             }
         }
@@ -769,16 +1219,15 @@ void nimb_engine_apply(const nimb_settings_t *s)
             spread_l[c] = fm_cosf(a);
             spread_r[c] = fm_sinf(a);
         }
+        eq_base[c][0] = s->ch[c].low;
+        eq_base[c][1] = s->ch[c].mid;
+        eq_base[c][2] = s->ch[c].high;
         bq_eq_band(&bq[c][0][0], s->ch[c].low,  50.0f, 3.0f);
         bq_eq_band(&bq[c][0][1], s->ch[c].low,  50.0f, 3.0f);
         bq_eq_band(&bq[c][1][0], s->ch[c].mid, 120.0f, 4.2f);
         bq_eq_band(&bq[c][1][1], s->ch[c].mid, 120.0f, 4.2f);
         bq_eq_band(&bq[c][2][0], s->ch[c].high, 1200.0f, 2.8f);
         bq_eq_band(&bq[c][2][1], s->ch[c].high, 1200.0f, 2.8f);
-        /* Fixed channel bandwidth, like an op-amp rolling off before the
-         * output stage.  It stops dirt harmonics turning the loop into an
-         * ultrasonic whistle and is outside the user's EQ by design. */
-        bq_lowpass_at(&loop_lp[c], 600.0f, 0.707f, (float)NIMB_RATE);
         for (i = 0; i < NIMB_CH; i++)
             mx[i][c] = (float)s->matrix[i][c] / 127.0f;
         for (sidx = 0; sidx < NIMB_SLOTS; sidx++) {
@@ -787,9 +1236,51 @@ void nimb_engine_apply(const nimb_settings_t *s)
             if (fc > 6800.0f) fc = 6800.0f;
             fx_a[c][sidx] = 1.0f - fm_expf(-FM_TWO_PI * fc / (float)NIMB_RATE);
         }
+        {
+            /* Calibrate well above unity at the default gain and output: the
+             * envelope sets the final radius.  The knobs still decide which
+             * side of the singing threshold the player is on. */
+            float eqpk = (float)fm_db2lin((float)s->ch[c].low  * 0.14f);
+            float m = (float)fm_db2lin((float)s->ch[c].mid  * 0.14f);
+            float h = (float)fm_db2lin((float)s->ch[c].high * 0.14f);
+            float refgain = fm_db2lin(64.0f * 0.125f);
+            float static_g, target, db;
+            if (m > eqpk) eqpk = m;
+            if (h > eqpk) eqpk = h;
+            cal_eq[c] = eqpk;
+            cal_fx[c] = insert_small_gain(c, s);
+            /* The inserts are mono: 0.5*(L+R), then the stereo pair is
+             * panned back out.  That round trip is part of the loop gain. */
+            static_g = refgain * eqpk * cal_fx[c]
+                     * (fm_fabsf(mx[c][c]) > 0.01f ? fm_fabsf(mx[c][c]) : 0.01f)
+                     * 0.5f * (spread_l[c] + spread_r[c]);
+            if (static_g < 0.01f) static_g = 0.01f;
+            db = (NIMB_GROWTH_DB_S + insert_target_boost(c, s))
+               * (float)loop_len[c] / (float)NIMB_RATE;
+            target = fm_db2lin(db);
+            loop_cal[c] = target / static_g;
+            if (loop_cal[c] < 0.05f) loop_cal[c] = 0.05f;
+            else if (loop_cal[c] > 16.0f) loop_cal[c] = 16.0f;
+            {
+                /* The knobs are the player's loop-growth control.  Report the
+                 * resulting dB/s so the UI and renders can say HISS/EDGE/SING. */
+                float ratio = ingain[c] * outgain[c] / refgain;
+                float ratio_db = 6.0205999f * fm_log2f(ratio > 0.000001f ? ratio : 0.000001f);
+                growth_s[c] = NIMB_GROWTH_DB_S
+                            + ratio_db * (float)NIMB_RATE / (float)loop_len[c];
+                if (growth_s[c] > 200.0f) growth_s[c] = 200.0f;
+                else if (growth_s[c] < -200.0f) growth_s[c] = -200.0f;
+            }
+        }
     }
+    if (cfg.drift_mode != s->drift_mode || cfg.drift_rate == 0u || s->drift_rate == 0u) {
+        memset(drift_ou, 0, sizeof drift_ou);
+        drift_phase = 0.0f;
+    }
+    drift_div = 0;
     cfg = *s;
     bpm_now = cfg.bpm;
+    for (c = 0; c < NIMB_CH; c++) eq_detune(c, 0.0f);
 }
 
 void nimb_engine_reset(void)
@@ -822,14 +1313,21 @@ void nimb_engine_reset(void)
                 bq[c][i][j].z2 = 0.0f;
             }
     for (c = 0; c < NIMB_CH; c++) {
-        loop_lp[c].z1 = 0.0f;
-        loop_lp[c].z2 = 0.0f;
-    }
-    for (c = 0; c < NIMB_CH; c++)
-        for (i = 0; i < NIMB_SLOTS; i++)
+        loop_env[c] = 0.0f;
+        loop_gain[c] = 1.0f;
+        loop_hold[c] = 0;
+        qerr_l[c] = 0.0f;
+        qerr_r[c] = 0.0f;
+        for (i = 0; i < NIMB_SLOTS; i++) {
             fx[c][i].w = 0;
-    qerr = 0.0f;
-    rng = 0x4E494D31u;                    /* deterministic noise seed for renders */
+            fx[c][i].qerr = 0.0f;
+        }
+    }
+    memset(drift_v, 0, sizeof drift_v);
+    memset(drift_ou, 0, sizeof drift_ou);
+    drift_phase = 0.0f;
+    drift_div = 0;
+    rng = engine_seed;                    /* deterministic noise seed for renders */
     phase = 0;
     bq_lowpass(&out_lp[0], 9000.0f, 0.707f);
     bq_lowpass(&out_lp[1], 9000.0f, 0.707f);
@@ -862,6 +1360,43 @@ void nimb_engine_tap(uint32_t ms)
 uint32_t nimb_engine_bpm(void) { return bpm_now; }
 uint32_t nimb_engine_watchdog(void) { return watchdog_events; }
 
+void nimb_engine_set_seed(uint32_t seed)
+{
+    engine_seed = seed ? seed : 0x4E494D31u;
+    rng = engine_seed;
+}
+
+uint32_t nimb_engine_growth(uint32_t ch)
+{
+    float env;
+    if (ch >= NIMB_CH || cfg.ch[ch].mute) return 0u;
+    /* Use the regulated loop envelope, not the static gain estimate: a pedal's
+     * LEVEL or a deep EQ cut can take an otherwise "unity" strip subcritical.
+     * The envelope is the peak seen by the limiter, refreshed while the loop
+     * actually regenerates and decaying to the noise floor when it does not. */
+    env = loop_env[ch];
+    if (env > 64.0f) return 2u;                 /* sustained regeneration */
+    if (env > 8.0f) return 1u;                  /* edge / decaying strike */
+    return 0u;                                  /* hiss */
+}
+
+void nimb_engine_debug(float *out)
+{
+    uint32_t c, i;
+    if (!out) return;
+    for (i = 0; i < 12u; i++) out[i] = 0.0f;
+    for (c = 0; c < NIMB_CH && c < 3u; c++) {
+        out[c * 4u]      = loop_cal[c];
+        out[c * 4u + 1u] = cal_eq[c];
+        out[c * 4u + 2u] = cal_fx[c];
+        out[c * 4u + 3u] = growth_s[c];
+    }
+    out[12u - 4u] = ingain[0];
+    out[12u - 3u] = outgain[0];
+    out[12u - 2u] = mx[0][0];
+    out[12u - 1u] = loop_env[0];
+}
+
 void nimb_engine_toggle_mute(uint32_t ch)
 {
     if (ch < NIMB_CH) {
@@ -885,26 +1420,31 @@ static void internal_tick(void)
 {
     uint32_t c, j, sidx;
     float sum_l = 0.0f, sum_r = 0.0f;
+    float depth = (float)cfg.drift_depth / 100.0f;
+
+    update_drift();
 
     for (c = 0; c < NIMB_CH; c++) {
-        float il = 0.0f, ir = 0.0f, ol, orr, inj, white;
+        float il = 0.0f, ir = 0.0f, ol, orr, inj, white, frac, dgain, peak;
         uint8_t pend;
 
         /* Every channel sees the same previous tick: the loop delay is read
-         * here, and all writes are committed together at the end. */
+         * here, and all writes are committed together at the end.  Drift adds
+         * at most half a sample of continuously interpolated line length. */
+        frac = 0.5f + 0.5f * drift_v[c] * depth;
         for (j = 0; j < NIMB_CH; j++) {
-            il += mx[j][c] * (float)loop_read(j, 0);
-            ir += mx[j][c] * (float)loop_read(j, 1);
+            il += mx[j][c] * loop_read_frac(j, 0, frac);
+            ir += mx[j][c] * loop_read_frac(j, 1, frac);
         }
 
-        /* The board's noise floor is the seed.  A little one-pole colouring
-         * keeps it pink-ish instead of a pure white hiss. */
+        /* The board's own input-stage noise is now only one source among
+         * many: every insert adds its own colour later in the chain. */
         white = (float)((int32_t)(rnd() & 0xFFFFu) - 32768) / 32768.0f;
         seed_lp[c][0] += 0.12f * (white - seed_lp[c][0]);
-        il += 0.8f * (0.35f * white + 0.65f * seed_lp[c][0]);
+        il += 2.0f * (0.35f * white + 0.65f * seed_lp[c][0]);
         white = (float)((int32_t)(rnd() & 0xFFFFu) - 32768) / 32768.0f;
         seed_lp[c][1] += 0.12f * (white - seed_lp[c][1]);
-        ir += 0.8f * (0.35f * white + 0.65f * seed_lp[c][1]);
+        ir += 2.0f * (0.35f * white + 0.65f * seed_lp[c][1]);
 
         pend = inj_pending[c];
         if (pend) {
@@ -916,8 +1456,9 @@ static void internal_tick(void)
         il += inj;
         ir += inj;
 
-        il *= ingain[c];
-        ir *= ingain[c];
+        dgain = fm_db2lin(drift_v[c] * depth * 8.0f);
+        il *= ingain[c] * dgain;
+        ir *= ingain[c] * dgain;
         il = bq_run(&bq[c][0][0], il);
         ir = bq_run(&bq[c][0][1], ir);
         il = bq_run(&bq[c][1][0], il);
@@ -936,21 +1477,56 @@ static void internal_tick(void)
                     x = fx_z[c][sidx];
                 } else if (type == NIMB_FX_DLY) {
                     x = delay_process(&fx[c][sidx], x);
+                } else if (type == NIMB_FX_PHASE) {
+                    x = phase_process(c, sidx, x);
                 } else if (type < NIMB_FX_LP1) {
                     x = dirt_process(c, sidx, x);
                 }
+                x += unit_noise(c, sidx, type); /* accumulated, unit by unit */
             }
-            x = bq_run(&loop_lp[c], x);          /* channel bandwidth in the loop */
-            x = q11_quant(x);                    /* one dithered loop write */
-            ol = x * outgain[c] * spread_l[c];
-            orr = x * outgain[c] * spread_r[c];
+            ol = x * outgain[c] * spread_l[c] * loop_cal[c];
+            orr = x * outgain[c] * spread_r[c] * loop_cal[c];
         }
 
         if (cfg.ch[c].mute) ol = orr = 0.0f;
         ol = dc_block(c, 0, ol);
         orr = dc_block(c, 1, orr);
-        next_l[c] = q11_quant(softclip(ol));
-        next_r[c] = q11_quant(softclip(orr));
+
+        /* Peak-hold envelope regulation.  This is a gain change, not a
+         * waveshaper: the resonator's angle and therefore its pitch survive
+         * while its radius is pulled back inside the Q11 storage range. */
+        peak = ol > 0.0f ? ol : -ol;
+        {
+            float pa = orr > 0.0f ? orr : -orr;
+            if (pa > peak) peak = pa;
+        }
+        if (peak > loop_env[c]) {
+            loop_env[c] = peak;
+            loop_hold[c] = loop_len[c];
+        } else if (loop_hold[c]) {
+            loop_hold[c]--;
+        } else {
+            loop_env[c] *= 1.0f - 1.0f / (16.0f * (float)loop_len[c]);
+            if (loop_env[c] < 1.0f) loop_env[c] = 1.0f;
+        }
+        {
+            float want = loop_env[c] > NIMB_LIM_CEIL ? NIMB_LIM_CEIL / loop_env[c] : 1.0f;
+            if (want < 0.05f) want = 0.05f;
+            if (want < loop_gain[c]) loop_gain[c] = want;      /* instant attenuation */
+            else loop_gain[c] += 0.05f * (want - loop_gain[c]); /* gentle release */
+            if (loop_gain[c] > 1.0f) loop_gain[c] = 1.0f;
+            ol *= loop_gain[c];
+            orr *= loop_gain[c];
+        }
+
+        /* Last-resort clamp only; the envelope above does the regulation. */
+        if (ol > (float)NIMB_Q11_MAX) ol = (float)NIMB_Q11_MAX;
+        else if (ol < (float)NIMB_Q11_MIN) ol = (float)NIMB_Q11_MIN;
+        if (orr > (float)NIMB_Q11_MAX) orr = (float)NIMB_Q11_MAX;
+        else if (orr < (float)NIMB_Q11_MIN) orr = (float)NIMB_Q11_MIN;
+
+        next_l[c] = q11_quant(ol, &qerr_l[c]);
+        next_r[c] = q11_quant(orr, &qerr_r[c]);
         sum_l += (float)next_l[c];
         sum_r += (float)next_r[c];
     }
