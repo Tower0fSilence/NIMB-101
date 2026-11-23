@@ -18,6 +18,7 @@ static const char *const BTN_NAME[NB] = {"FX", "SEL", "ENV", "LFO", "EDIT", "GLO
                                           "PLAY", "REC", "CH-", "CH+"};
 static const char *const ENC_NAME[NE] = {"SELECT", "ALGO", "PRESET", "K1", "K2", "K3", "K4"};
 static const char *const PAGE_NAME[3] = {"BOARD", "LOOP", "DRIFT"};
+static const char *const BANK_NAME[4] = {"CORE", "MATRIX", "FX", "OUTPUT"};
 static const char *const DRIFT_RATE[NIMB_DRIFT_RATES_N] = {
     "OFF", "0.1", "0.5", "1", "5", "10", "25", "50", "60"
 };
@@ -25,6 +26,7 @@ static const char *const DRIFT_RATE[NIMB_DRIFT_RATES_N] = {
 static const uint16_t LOOP_FALLBACK[NIMB_CH] = {251u, 277u, 307u, 337u};
 
 enum { PAGE_HOME = 0, PAGE_LOOP, PAGE_DRIFT };
+enum { BANK_CORE = 0, BANK_MATRIX, BANK_FX, BANK_OUTPUT, BANK_N };
 
 static uint32_t loop_get(uint32_t c);
 static void source_text(uint32_t c, char *b);
@@ -41,11 +43,15 @@ static struct {
     uint32_t rec_t;
     uint32_t edit_t;                     /* when EDIT went down */
     uint8_t edit_held;
-    uint8_t pmode;                       /* K1..K4 edit the selected effect */
+    uint8_t pmode;                       /* K1..K4 edit the selected effect (FX bank) */
+    uint8_t bank;                        /* K1..K4 meaning on the BOARD page */
     uint8_t page;                        /* BOARD / LOOP / DRIFT */
     uint8_t hold;                        /* key strikes are ignored */
     int32_t turns[NE];
     uint32_t turned_at[NE];
+    uint32_t key_t[NKEYS];               /* press time, for long-press banks */
+    uint32_t bypass_t;                   /* last bypass-key press, for double-press */
+    int32_t bypass_ch, bypass_slot;
     uint8_t inj_flash[NIMB_CH];
     uint8_t redraw;
 } ui;
@@ -112,6 +118,8 @@ static void speak(void)
         text_cat(t, PAGE_NAME[ui.page]);
         text_cat(t, ". ");
         if (ui.page == PAGE_HOME) {
+            text_cat(t, BANK_NAME[ui.bank]);
+            text_cat(t, " BANK. ");
             for (uint32_t c = 0; c < NIMB_CH; c++) {
                 text_cat(t, ". "); ch_text(c, n); text_cat(t, n);
                 source_text(c, src); text_cat(t, " "); text_cat(t, src);
@@ -261,13 +269,78 @@ static void drift_rate_text(uint32_t i, char *b)
     strcpy(b, DRIFT_RATE[i]);
 }
 
+/* K1..K4 have four BOARD-page meanings.  Keeping them in one state variable
+ * lets a key press jump straight to a bank without a timed hold first. */
+static void set_bank_msg(uint8_t b, const char *detail)
+{
+    if (b >= BANK_N) b = BANK_CORE;
+    ui.bank = b;
+    ui.pmode = (b == BANK_FX);
+    ui.redraw = 1;
+    app_say(BANK_NAME[b], detail ? detail : "");
+}
+
+static void set_bank(uint8_t b) { set_bank_msg(b, ""); }
+
+static void set_page(uint32_t p)
+{
+    if (p > PAGE_DRIFT) p = PAGE_HOME;
+    ui.page = (uint8_t)p;
+    ui.redraw = 1;
+    app_say(PAGE_NAME[p], "");
+}
+
+static void select_ch(uint32_t c)
+{
+    char b[4];
+    if (c >= NIMB_CH) return;
+    ui.ch = (int32_t)c;
+    ch_text(c, b);
+    app_say("CHANNEL", b);
+}
+
+static void select_slot(uint32_t s)
+{
+    char b[2];
+    if (s >= NIMB_SLOTS) return;
+    ui.slot = (int32_t)s;
+    b[0] = (char)('1' + (int32_t)s);
+    b[1] = 0;
+    app_say("SLOT", b);
+}
+
+/* Keys 17..20 bypass one insert.  A double press undoes that bypass and opens
+ * the same slot's four parameters, so both live actions stay one gesture. */
+static void bypass_key(uint32_t s, uint32_t now)
+{
+    char b[2];
+    if (s >= NIMB_SLOTS) return;
+    if (ui.bypass_slot == (int32_t)s && ui.bypass_ch == ui.ch &&
+        now >= ui.bypass_t && now - ui.bypass_t < 450u) {
+        set.ch[ui.ch].bypass[s] ^= 1u;          /* undo the first press */
+        settings_apply();
+        ui.slot = (int32_t)s;
+        b[0] = (char)('1' + (int32_t)s);
+        b[1] = 0;
+        set_bank_msg(BANK_FX, b);
+        ui.bypass_t = 0;
+        return;
+    }
+    ui.bypass_ch = ui.ch;
+    ui.bypass_slot = (int32_t)s;
+    ui.bypass_t = now;
+    set.ch[ui.ch].bypass[s] ^= 1u;
+    settings_apply();
+    app_say(set.ch[ui.ch].bypass[s] ? "BYPASS" : "INSERT",
+            nimb_fx_name(set.ch[ui.ch].fxtype[s]));
+}
+
 /* ------------------------------------------------------------------- input --- */
 
 static void change_ch(int32_t d)
 {
     char b[4];
     ui.ch = (ui.ch + d + (int32_t)NIMB_CH) % (int32_t)NIMB_CH;
-    ui.pmode = 0;
     b[0] = (char)('1' + ui.ch);
     b[1] = 0;
     app_say("CHANNEL", b);
@@ -277,7 +350,6 @@ static void change_slot(int32_t d)
 {
     char b[2];
     ui.slot = (ui.slot + d + (int32_t)NIMB_SLOTS) % (int32_t)NIMB_SLOTS;
-    ui.pmode = 0;
     b[0] = (char)('1' + ui.slot);
     b[1] = 0;
     app_say("SLOT", b);
@@ -339,13 +411,13 @@ static void edit_drift(int32_t enc, int32_t d)
 
 static void change_param(int32_t enc, int32_t d)
 {
-    static const uint8_t map[4] = {0, 1, 2, 3};    /* K1..K4 -> input gain, low, mid, high */
     int32_t i = enc - EN_K1;
     int8_t *p;
     if (i < 0 || i > 3) return;
     if (ui.page == PAGE_LOOP) { edit_loop(enc, d); return; }
     if (ui.page == PAGE_DRIFT) { edit_drift(enc, d); return; }
-    if (ui.pmode) {
+
+    if (ui.bank == BANK_FX) {
         p = &set.ch[ui.ch].fxparam[ui.slot][i];
         *p = (int8_t)clamp((int32_t)*p + d, -127, 127);
         settings_apply();
@@ -356,7 +428,46 @@ static void change_param(int32_t enc, int32_t d)
         }
         return;
     }
-    i = map[i];
+
+    if (ui.bank == BANK_MATRIX) {
+        char b[16], v[8];
+        p = &set.matrix[ui.ch][i];                /* selected source -> K1..K4 destinations */
+        *p = (int8_t)clamp((int32_t)*p + d, -127, 127);
+        settings_apply();
+        ch_text((uint32_t)i, b);
+        text_cat(b, " ");
+        int_text(*p, v);
+        text_cat(b, v);
+        app_say("SEND", b);
+        return;
+    }
+
+    if (ui.bank == BANK_OUTPUT) {
+        char b[12];
+        if (i == 0) {
+            set.ch[ui.ch].out = (int8_t)clamp((int32_t)set.ch[ui.ch].out + d, -120, 120);
+            int_text(set.ch[ui.ch].out, b);
+            app_say("OUT", b);
+        } else if (i == 1) {
+            set.ch[ui.ch].pan = (int8_t)clamp((int32_t)set.ch[ui.ch].pan + d, -127, 127);
+            int_text(set.ch[ui.ch].pan, b);
+            app_say("PAN", b);
+        } else if (i == 2) {
+            uint32_t lp = (uint32_t)clamp((int32_t)loop_get((uint32_t)ui.ch) + d,
+                                         (int32_t)NIMB_LOOP_MIN, (int32_t)NIMB_LOOP_LIMIT);
+            set.loop[ui.ch] = (uint16_t)lp;
+            int_text((int32_t)lp, b);
+            app_say("LOOP TIME", b);
+        } else {
+            set.drift_depth = (uint8_t)clamp((int32_t)set.drift_depth + d, 0, 100);
+            int_text(set.drift_depth, b);
+            app_say("DRIFT DEPTH", b);
+        }
+        settings_apply();
+        return;
+    }
+
+    /* BANK_CORE: input gain and the three fixed EQ bands. */
     p = i == 0 ? &set.ch[ui.ch].gain : i == 1 ? &set.ch[ui.ch].low :
         i == 2 ? &set.ch[ui.ch].mid : &set.ch[ui.ch].high;
     *p = (int8_t)clamp((int32_t)*p + d, -120, 120);
@@ -383,29 +494,54 @@ static void toggle_mute(uint32_t c)
 
 static void input(void)
 {
-    uint32_t keys, btn = plat_buttons(), k;
+    uint32_t now = plat_ms(), keys, btn = plat_buttons(), k;
     int32_t e;
     touch_poll();
     keys = touch_keys();
     for (k = 0; k < NKEYS; k++) {
         uint32_t bit = 1u << k;
         if ((keys & bit) && !(ui.keys & bit)) {
-            uint32_t v = touch_vel(k), c = k & (NIMB_CH - 1u);
+            uint32_t v = touch_vel(k);
             ui.vel[k] = (uint8_t)v;
             ui.prs[k] = 0;
+            ui.key_t[k] = now;
             ui.last_key = (int32_t)k;
-            if (k < 8u && (k & 4u)) {
-                toggle_mute(c);
-            } else if (!ui.hold) {
-                nimb_engine_inject(c, v);
-                ui.inj_flash[c] = 1;
-                {
-                    char a[4];
-                    ch_text(c, a);
-                    app_say("INJECT", a);
+            /* 1-4 strike, 5-8 mute; the rest are live selectors and banks. */
+            if (k < 4u) {
+                if (!ui.hold) {
+                    nimb_engine_inject(k, v);
+                    ui.inj_flash[k] = 1;
+                    {
+                        char a[4];
+                        ch_text(k, a);
+                        app_say("INJECT", a);
+                    }
                 }
+            } else if (k < 8u) {
+                toggle_mute(k - 4u);
+            } else if (k < 12u) {
+                select_ch(k - 8u);
+            } else if (k < 16u) {
+                select_slot(k - 12u);
+            } else if (k < 20u) {
+                bypass_key(k - 16u, now);
+            } else if (k < 24u) {
+                set_bank((uint8_t)(k - 20u));
+            } else {
+                set_page(k - 24u);
             }
         } else if (!(keys & bit) && (ui.keys & bit)) {
+            /* Long-press a channel or slot key to jump straight to its bank. */
+            if (ui.key_t[k] && now - ui.key_t[k] >= 600u) {
+                if (k >= 8u && k < 12u) {
+                    select_ch(k - 8u);
+                    set_bank(BANK_MATRIX);
+                } else if (k >= 12u && k < 16u) {
+                    select_slot(k - 12u);
+                    set_bank(BANK_FX);
+                }
+            }
+            ui.key_t[k] = 0;
             ui.prs[k] = 0;
         } else if ((keys & bit) && touch_pressure(k) != ui.prs[k]) {
             ui.prs[k] = touch_pressure(k);
@@ -449,11 +585,10 @@ static void input(void)
         } else if (!(btn & bit) && (ui.btn & bit)) {
             if (k == B_EDIT && ui.edit_held) {
                 ui.edit_held = 0;
-                if (plat_ms() - ui.edit_t >= 600u) {
-                    ui.pmode ^= 1u;
+                if (now - ui.edit_t >= 600u) {
+                    set_bank(ui.bank == BANK_FX ? BANK_CORE : BANK_FX);
                     app_say("PARAM", ui.pmode ?
                         nimb_fx_name(set.ch[ui.ch].fxtype[ui.slot]) : "OFF");
-                    ui.redraw = 1;
                 } else {
                     set.ch[ui.ch].bypass[ui.slot] ^= 1u;
                     settings_apply();
@@ -544,7 +679,7 @@ static void draw_home_strip(uint32_t c, uint32_t now)
         t[0] = 0; putn(t, ui.msg[0], 16);
         cv_text(82, 1, &FONT_XS, t, C_HI);
     }
-    cv_text(200, 1, &FONT_XS, "BOARD", C_GRAY);
+    cv_text(200, 1, &FONT_XS, BANK_NAME[ui.bank], C_GRAY);
     if (set_dirty) cv_rect(236, 3, 3, 3, C_HI);
 
     /* the signal path's numbers */
@@ -598,7 +733,7 @@ static void draw_home_strip(uint32_t c, uint32_t now)
     if (set.ch[c].bypass[ui.slot]) putn(t, " BYP", 20);
     cv_text(36, 47, &FONT_XS, t, C_AMB);
     t[0] = 0;
-    if (sel && ui.pmode) {
+    if (sel && ui.bank == BANK_FX) {
         uint32_t i;
         for (i = 0; i < 4u; i++) {
             const char *pn = nimb_fx_param_name(set.ch[ui.ch].fxtype[ui.slot], i);
@@ -609,7 +744,9 @@ static void draw_home_strip(uint32_t c, uint32_t now)
     } else if (now < ui.msg_until && ui.msg[1][0]) {
         putn(t, ui.msg[1], 22);
     } else if (sel) {
-        strcpy(t, "K1G K2L K3M K4H");
+        if (ui.bank == BANK_MATRIX) strcpy(t, "K:M1 M2 M3 M4");
+        else if (ui.bank == BANK_OUTPUT) strcpy(t, "K1O K2P K3L K4D");
+        else strcpy(t, "K1G K2L K3M K4H");
     }
     cv_text(118, 47, &FONT_XS, t, C_GRAY);
 }
@@ -771,6 +908,9 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "pan")) *got = set.ch[ui.ch].pan;
     else if (!strcmp(what, "mute")) *got = set.ch[ui.ch].mute;
     else if (!strcmp(what, "pmode")) *got = ui.pmode;
+    else if (!strcmp(what, "bank")) *got = ui.bank;
+    else if (!strncmp(what, "mx", 2) && what[2] >= '0' && what[2] <= '3' && !what[3])
+        *got = set.matrix[ui.ch][what[2] - '0'];
     else if (!strcmp(what, "hold")) *got = ui.hold;
     else if (!strcmp(what, "drift_depth")) *got = set.drift_depth;
     else if (!strcmp(what, "drift_rate")) *got = set.drift_rate;

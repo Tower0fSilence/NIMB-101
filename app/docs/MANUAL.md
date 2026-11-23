@@ -19,9 +19,11 @@ The 240×240 display is four horizontal 240×60 strips, one per channel. A
 single 240×60 canvas is drawn four times, so each strip has the same layout:
 
 - **Header:** channel number, dominant matrix source, `LIVE` / `MUTE`, a
-  transient action message, and the page name (`BOARD`, `LOOP` or `DRIFT`).
-- **Numbers:** input gain, low / mid / high EQ, output, pan. Output and pan are
-  shown but have no knob assigned in this build.
+  transient action message, and the active K1–K4 bank on the BOARD page
+  (`CORE`, `MATRIX`, `FX` or `OUTPUT`) or the page name on LOOP / DRIFT.
+- **Numbers:** input gain, low / mid / high EQ, output, pan. All are live: the
+  CORE bank edits gain/EQ and the OUTPUT bank edits output/pan, loop length and
+  drift depth.
 - **Bars:** input gain and a three-bar EQ display.
 - **FX 1–4:** the model abbreviation in each slot. A frame marks bypass, a
   filled frame marks an active insert, and the selected slot is bright.
@@ -41,14 +43,21 @@ strip has a bright border on every page.
 | --- | --- |
 | Keys 1–4 | strike / inject channel 1–4 |
 | Keys 5–8 | toggle mute of channel 1–4 |
-| SELECT knob, SEL / LFO | select channel |
-| ALGO knob, FX / ENV | select effect slot 1–4 |
+| Keys 9–12 | select channel 1–4; long press opens that channel's MATRIX bank |
+| Keys 13–16 | select insert slot 1–4; long press opens that slot's FX bank |
+| Keys 17–20 | bypass toggle for slot 1–4; double press opens that slot's FX bank |
+| Keys 21–24 | K1–K4 bank: CORE, MATRIX, FX, OUTPUT |
+| Keys 25–27 | jump to BOARD, LOOP or DRIFT page |
+| SELECT knob, SEL / LFO | select channel relatively |
+| ALGO knob, FX / ENV | select effect slot relatively |
 | PRESET knob, OCT− / OCT+ | choose the effect in that slot |
 | EDIT button (short) | true bypass of only that insert |
-| EDIT button (hold ~0.6 s) | toggle K1–K4 between strip controls and the selected effect's parameters |
+| EDIT button (hold ~0.6 s) | toggle K1–K4 between CORE and FX banks |
 | GLO button | mute the selected channel |
-| K1–K4 knobs | input gain, low, mid, high (HOME page) |
-| K1–K4 in parameter mode | the selected effect's four parameters |
+| K1–K4 in CORE bank | input gain, low, mid, high |
+| K1–K4 in MATRIX bank | four sends from the selected source channel |
+| K1–K4 in FX bank | the selected effect's four parameters |
+| K1–K4 in OUTPUT bank | output, pan, selected channel loop length, drift depth |
 | PLAY button | LOOP page: K1–K4 set the four channel loop lengths |
 | B_SEQ button | DRIFT page: K1 depth, K2 rate, K3 per-unit noise, K4 4× clipper A/B |
 | B_ARP button | tap tempo (transient announcement only) |

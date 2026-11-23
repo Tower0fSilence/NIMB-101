@@ -14,6 +14,7 @@ expect hold 0
 expect page 0
 expect drift_rate 7
 expect drift_mode 0
+expect bank 0
 expect mem >800
 expect watchdog 0
 expect dirty 0
@@ -33,6 +34,99 @@ key 4 down
 wait 30
 expect mute 0
 key 4 up
+# keys 9..12 select channels directly; 13..16 select insert slots
+key 9 down
+wait 30
+expect ch 1
+key 9 up
+key 8 down
+wait 30
+expect ch 0
+key 8 up
+key 12 down
+wait 30
+expect slot 0
+key 12 up
+# keys 17..20 bypass one insert; a double press opens that slot's FX bank
+key 16 down
+wait 30
+expect bypass 1
+key 16 up
+wait 60
+key 16 down
+wait 30
+key 16 up
+wait 30
+expect bypass 0
+expect pmode 1
+expect bank 2
+# keys 21..24 select the K1..K4 banks: CORE, MATRIX, FX, OUTPUT
+key 20 down
+wait 20
+key 20 up
+expect bank 0
+turn K1 2
+wait 30
+expect gain 66
+turn K1 -2
+wait 30
+expect gain 64
+key 21 down
+wait 20
+key 21 up
+expect bank 1
+turn K1 3
+wait 30
+expect mx0 65
+turn K1 -3
+wait 30
+expect mx0 62
+key 23 down
+wait 20
+key 23 up
+expect bank 3
+turn K1 4
+wait 30
+expect out 4
+turn K1 -4
+wait 30
+expect out 0
+turn K2 5
+wait 30
+expect pan -121
+turn K2 -5
+wait 30
+expect pan -126
+# long-press a channel key for its matrix bank, a slot key for its FX bank
+key 8 down
+wait 700
+key 8 up
+wait 30
+expect ch 0
+expect bank 1
+key 12 down
+wait 700
+key 12 up
+wait 30
+expect slot 0
+expect bank 2
+# keys 25..27 jump to the LOOP, DRIFT and BOARD pages
+key 25 down
+wait 20
+key 25 up
+expect page 1
+key 26 down
+wait 20
+key 26 up
+expect page 2
+key 24 down
+wait 20
+key 24 up
+expect page 0
+key 20 down
+wait 20
+key 20 up
+expect bank 0
 # K1..K4 edit the selected strip's input gain and the three fixed EQ bands
 turn K1 8
 wait 30

@@ -100,6 +100,17 @@ jobs:
         fi
         # the firmware described for hubs (base/docs/FIRMWARE-JSON.md), from the build with Bluetooth
         cp app/build/firmware.json build/release-assets/
+        # Both 1 MiB SPI-NOR parts used by FM-1 hardware must stay declared: the Puya P25Q80 and the
+        # UCUN UC25HQ80.  Lilliput and felucca-bsp accept both, and NIMB has no app-level flash override.
+        python3 - <<'PY'
+        import json
+        with open('app/build/firmware.json', encoding='utf-8') as f:
+            d = json.load(f)
+        flash = {str(x).lower() for x in d.get('hardware', {}).get('flash', [])}
+        need = {'856014', 'b36014'}
+        assert need <= flash, 'firmware.json is missing flash IDs: %s' % sorted(need - flash)
+        print('firmware.json declares both FM-1 flash parts')
+        PY
         # <- yours: any other assets, into build/release-assets/
       test: |
         set -euo pipefail

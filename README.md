@@ -77,14 +77,21 @@ served.
 | --- | --- |
 | Keys 1–4 | strike / inject channel 1–4 |
 | Keys 5–8 | toggle that channel's mute |
-| SELECT knob, SEL button / LFO button | select channel |
-| ALGO knob, FX button / ENV button | select effect slot 1–4 |
+| Keys 9–12 | select channel 1–4 directly; long press opens that channel's MATRIX bank |
+| Keys 13–16 | select insert slot 1–4 directly; long press opens that slot's FX bank |
+| Keys 17–20 | bypass toggle for slot 1–4; double press opens that slot's FX bank |
+| Keys 21–24 | K1–K4 bank: CORE, MATRIX, FX, OUTPUT |
+| Keys 25–27 | jump to BOARD, LOOP or DRIFT page |
+| SELECT knob, SEL button / LFO button | select channel relatively |
+| ALGO knob, FX button / ENV button | select effect slot relatively |
 | PRESET knob, OCT− / OCT+ | pick effect in that slot |
 | EDIT button (short) | true bypass of that one insert |
-| EDIT button (hold ~0.6 s) | toggle K1–K4 between strip controls and the selected effect's parameters |
+| EDIT button (hold ~0.6 s) | toggle K1–K4 between CORE and FX banks |
 | GLO button | mute the selected channel |
-| K1–K4 knobs | input gain, fixed low / mid / high EQ (HOME page) |
-| K1–K4 in parameter mode | the selected effect's four parameters |
+| K1–K4 in CORE bank | input gain, fixed low / mid / high EQ |
+| K1–K4 in MATRIX bank | four sends from the selected source channel |
+| K1–K4 in FX bank | the selected effect's four parameters |
+| K1–K4 in OUTPUT bank | output, pan, selected channel loop length, drift depth |
 | PLAY button | LOOP page: K1–K4 set the four channel loop lengths |
 | B_SEQ button | DRIFT page: K1 depth, K2 rate, K3 per-unit noise, K4 4× clipper A/B |
 | B_ARP button | tap tempo (transient announcement only) |
@@ -92,8 +99,9 @@ served.
 | HOME button | reset the feedback state |
 | SAVE button | write settings to flash |
 
-The HOME strip shows source/state, gain, EQ, FX 1–4 bypass state, output, pan
-and meter/growth for each strip. Four horizontal strips of `240×60` pixels are
+The HOME strip shows source/state, gain, EQ, FX 1–4 bypass state, output, pan,
+meter/growth and the active K1–K4 bank for each strip. Four horizontal strips
+of `240×60` pixels are
 blitted four times to fill the 240×240 LCD. There is no persistent BPM readout;
 `NIMB-101` appears only on the ~1 s boot splash.
 
@@ -141,7 +149,7 @@ this is the user-selectable aliasing rule. The rest of the graph stays at 16 kHz
   channel loop length all move the dominant tone. Loop length shifts it
   essentially continuously (about 5.4 Hz per sample around the default 251).
 - Delay memory packs 12-bit samples before mono summing to save pool space.
-  304 KiB of the 344 KiB `POOL` is reserved for effect memory. Pool block IDs
+  304 KiB of the 336 KiB `POOL` is reserved for effect memory. Pool block IDs
   are 1-based because effect state uses `0` as its unallocated sentinel.
 - `nimb_engine_watchdog()` catches non-finite state and resets the graph.
   `nimb_engine_growth(ch)` reports 0 hiss, 1 edge, 2 singing from the regulated

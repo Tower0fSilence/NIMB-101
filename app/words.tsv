@@ -119,3 +119,13 @@ S1	selected insert slot one
 S2	selected insert slot two
 S3	selected insert slot three
 S4	selected insert slot four
+BANK	control bank
+CORE	core channel bank
+MATRIX BANK	feedback matrix bank
+FX BANK	effect parameter bank
+OUTPUT BANK	output, pan, loop and drift bank
+CH SELECT	channel select
+SLOT SELECT	insert slot select
+SEND	matrix send
+K:M1 M2 M3 M4	matrix send knobs one to four
+K1O K2P K3L K4D	output, pan, loop and drift knobs

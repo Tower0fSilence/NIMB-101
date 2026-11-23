@@ -3,8 +3,9 @@
 NIMB-101 is a no-input mixing board for the M-VAVE FM-1: four channels, a
 bipolar stereo feedback matrix, a resonant 3-band EQ and four effect inserts in
 every loop. There are no oscillators — the board sings from its own accumulated
-noise when loop gain passes unity. Keys only strike or mute a channel; gain, EQ,
-routing, loop length and pedal controls shape the sound.
+noise when loop gain passes unity. Keys strike or mute channels and give direct
+access to channels, insert slots, bypass and parameter banks; gain, EQ, routing,
+loop length and pedal controls shape the sound.
 
 The board includes 18 dirt/preamp models, a self-contained six-stage `PHASE`
 shifter, and the `LP1` / `DLY1` E1 inserts. Each insert has its own bypass, four
