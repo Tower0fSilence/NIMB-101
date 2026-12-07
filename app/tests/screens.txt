@@ -3,24 +3,30 @@
 #   nimb-101/build/host/nimb-101_host nimb-101/tests/screens.txt nimb-101/build/host
 wait 900
 shot screen-ready.png
-key 0 down 110
-wait 120
+# hold a white key for velocity, then strike the selected channel with FX
+key w0 down 110
+wait 20
 press FX
-turn K1 3
-wait 1400
+wait 140
 shot screen-playing.png
 release FX
-key 0 up
-# the long EDIT press opens the effect parameters on K1..K4
-press EDIT
-wait 700
-release EDIT
+key w0 up
+wait 30
+# a short white-key press opens that insert's parameters on K1..K4
+tapkey w0
 wait 1400
 shot screen-params.png
-press EDIT
-wait 700
-release EDIT
+# the seven-control short spring tank has two FX pages; OCT+ / OCT- select them
+turn PRESET 84
+wait 100
+shot screen-params-p1.png
+tap OCT+
+wait 200
+shot screen-params-p2.png
+tap OCT-
 wait 40
+turn PRESET -84
+wait 100
 # PLAY shows the four channel loop faders; K1 moves channel 1's loop
 tap PLAY
 wait 200
@@ -30,7 +36,7 @@ wait 200
 shot screen-loop-edit.png
 tap PLAY
 wait 40
-# B_SEQ shows the drift / noise / 4x rows
+# B_SEQ shows the drift / noise / 2x rows
 tap SEQ
 wait 200
 shot screen-drift.png
@@ -39,7 +45,18 @@ wait 200
 shot screen-drift-rate.png
 tap SEQ
 wait 40
-tap SEL
+# HOME short opens the virtual-analogue mixer
+tap HOME
+wait 200
+shot screen-mixer.png
+tapkey b4
+wait 40
+# PRESET still picks the effect in the selected slot; long SAVE opens USER
 turn PRESET 1
 wait 30
 shot screen-settings.png
+press SAVE
+wait 700
+release SAVE
+wait 200
+shot screen-user.png

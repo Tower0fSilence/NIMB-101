@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}} — Install</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0c0914; color: #d8d3e8; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 28px 20px 48px; line-height: 1.55; }
+  h1 { color: #e8e2f5; } h1 .pink { color: #d678d8; }
+  h2 { color: #d678d8; font-size: 17px; text-transform: uppercase; letter-spacing: 1px; margin-top: 28px; }
+  code { background: #171129; padding: 1px 6px; border-radius: 4px; }
+  .note { background: #171129; border: 1px solid #2b2050; border-radius: 8px; padding: 12px 16px; }
+  a { color: #add3d3; }
+  ol li { margin: 6px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1>Install {{NAME}}</h1>
+<p class="note"><b>No release package is published with this build yet.</b>
+The one-click web installer below appears here as soon as a release
+<code>.fwsc</code> package is built (<code>tools/build.py app --release X.Y</code>).
+Until then, install from a terminal (next section) or run the
+<a href="../emu/">browser emulator</a> — it runs the same firmware code.</p>
+
+<h2>Install from this page (once a package is published)</h2>
+<ol>
+<li>Connect the FM-1 to this computer by USB.</li>
+<li>Use <b>Chrome or Edge</b> (the installer talks Web MIDI).</li>
+<li>Choose the FM-1 when the browser asks for MIDI access, then follow the
+installer's steps. The FM-1 restarts itself when done.</li>
+</ol>
+
+<h2>Install from a terminal (works today)</h2>
+<ol>
+<li>Build a release package:<br>
+<code>python3 fm1-base/tools/build.py app --release 0.1</code>
+(writes <code>app/build/nimb-101-0.1.fwsc</code>; needs the JieLi toolchain —
+see fm1-base's <code>tools/setup_toolchain.sh</code>, or Docker with
+<code>JIELI_DOCKER=1</code>).</li>
+<li>Connect the FM-1 by USB and run:<br>
+<code>python3 fm1-base/tools/fm1_install.py app/build/nimb-101-0.1.fwsc</code></li>
+<li>The FM-1 restarts into NIMB-101. Your saved settings object and user
+presets are preserved across firmware updates.</li>
+</ol>
+
+<h2>Backup &amp; restore</h2>
+<p>Before experimenting, back up: the <a href="../backup/">backup page</a>
+saves the settings object and all four user presets to a file over USB, and
+restores them the same way (the FM-1 asks <code>RESTORE FROM USB?</code> —
+SEL yes, HOME no). The same thing from a terminal:
+<code>python3 fm1-base/tools/fm1_backup.py backup nimb.bak</code>.</p>
+
+<p><a href="../">← Back to the NIMB-101 front page</a></p>
+</main>
+</body>
+</html>

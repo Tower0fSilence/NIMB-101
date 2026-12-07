@@ -1,28 +1,30 @@
 # NIMB-101
 
-NIMB-101 is a no-input mixing board for the M-VAVE FM-1: four channels, a
-bipolar stereo feedback matrix, a resonant 3-band EQ and four effect inserts in
-every loop. There are no oscillators — the board sings from its own accumulated
-noise when loop gain passes unity. Keys strike or mute channels and give direct
-access to channels, insert slots, bypass and parameter banks; gain, EQ, routing,
-loop length and pedal controls shape the sound.
+NIMB-101 is a no-input mixing board for the M-VAVE FM-1. There are no oscillators
+and no synth voices: four identical channel strips each feed their own feedback
+loop through four effect inserts (101 effects per slot at 44.1 kHz), and the desk
+sings from its own accumulated noise when a loop passes unity. You play it by
+gain, EQ, routing, loop length and effect choice. Bypassed effects glow crimson.
 
-The board includes 22 dirt/preamp models — overdrives, distortions, preamps,
-fuzzes, an upper-octave fuzz and a power-amp distortion — a self-contained
-six-stage `PHASE` shifter, and the `LP1` / `DLY1` E1 inserts. Each insert has its
-own bypass, four parameters and private state. The LOOP page tunes the four
-feedback lengths; the DRIFT page controls hum, per-unit hiss and 4× oversampled
-clippers.
+![NIMB-101 home mixer: four strips with EQ, volume and level](img/screen.png "The NIMB-101 home mixer")
 
-This is version {{VERSION}}. You install it at your own risk, and the installer
-can put M-VAVE's own firmware back.
+This is version {{VERSION}} — **beta firmware**: expect rough edges and changes between builds, and back up your settings before experimenting. You install it at your own risk.
 
-- [Try it in the browser](emu/). Play the board right here, with sound. It runs
-  the same code as the firmware, so you don't need an FM-1.
-- [Download {{PKG}}](firmware/{{PKG}}) to use the command-line installer: `python3 tools/fm1_install.py {{PKG}}`.
-- The [Manual](manual/) explains the screen, controls, effects and saving.
+**Hardware tested:** installed on a real FM-1 and tested by the author — everything working as expected so far, until the next version.
 
-The source is under MPL-2.0. It's built on fm1-base and felucca-bsp, which come
-from Felucca by Leo Kuroshita, Hügelton Instruments.
+- [Try it in the browser](emu/). The same firmware code runs right here, with
+  sound — no FM-1 needed. (`render/` has the offline WAV renderer.)
+- [Install](install/) it from Chrome or Edge, with the FM-1 connected by USB.
+- [Back up](backup/) your settings object and four user presets over USB, and
+  restore them later.
+- [Companion](companion/) reads and writes the saved settings file (228-byte
+  NIM4 object) in the browser.
+- The [Manual](manual/) explains the screen, the controls and saving in full,
+  and the [Cheat sheet](cheat/) is the one-page version for the music desk.
 
-M-VAVE and FM-1 are trademarks of their owners. NIMB-101 is not affiliated with M-VAVE.
+NIMB-101 first boots as a blank desk: every insert slot empty, every volume at
+unity, all controls natural — raise the gain and the bare loops drone in unison until you
+patch effects in.
+
+M-VAVE and FM-1 are trademarks of their owners. NIMB-101 is not affiliated with
+M-VAVE.

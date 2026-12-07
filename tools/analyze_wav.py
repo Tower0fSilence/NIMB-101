@@ -115,7 +115,7 @@ def spectrum(samples: Sequence[float], rate: int, n: int = 8192) -> Dict[str, ob
     mags = [math.hypot(z.real, z.imag) / (n * 0.5) for z in data[: n // 2 + 1]]
     bin_hz = rate / n
     lo = max(1, int(20.0 / bin_hz))
-    hi = min(len(mags) - 1, int(8000.0 / bin_hz))
+    hi = min(len(mags) - 1, int(16000.0 / bin_hz))
     peak_i = max(range(lo, hi + 1), key=lambda i: mags[i])
     peak_hz = peak_i * bin_hz
 
@@ -131,6 +131,13 @@ def spectrum(samples: Sequence[float], rate: int, n: int = 8192) -> Dict[str, ob
     mid = band(500.0, 2000.0)
     upper = band(2000.0, 6000.0)
     hiss = band(6000.0, 8000.0)
+    air = band(8000.0, 16000.0)
+    # The deliberately broad five-band split used to check the wall-of-sound
+    # claim: bottom, low mids, upper mids, presence and air.
+    low = band(20.0, 60.0)
+    low_mid = band(60.0, 250.0)
+    upper_mid = band(250.0, 2000.0)
+    presence = band(2000.0, 8000.0)
 
     # Local maxima, at least 25 Hz apart, for the beating/multiple-tone check.
     peaks: List[tuple[float, float]] = []
@@ -155,8 +162,17 @@ def spectrum(samples: Sequence[float], rate: int, n: int = 8192) -> Dict[str, ob
             "500_2000": round(db(math.sqrt(mid)), 1),
             "2000_6000": round(db(math.sqrt(upper)), 1),
             "6000_8000": round(db(math.sqrt(hiss)), 1),
+            "8000_16000": round(db(math.sqrt(air)), 1),
+        },
+        "bands5_db": {
+            "20_60": round(db(math.sqrt(low)), 1),
+            "60_250": round(db(math.sqrt(low_mid)), 1),
+            "250_2000": round(db(math.sqrt(upper_mid)), 1),
+            "2000_8000": round(db(math.sqrt(presence)), 1),
+            "8000_16000": round(db(math.sqrt(air)), 1),
         },
         "hiss_ratio_db": round(db(math.sqrt(hiss / total)) if total else -120.0, 1),
+        "air_ratio_db": round(db(math.sqrt(air / total)) if total else -120.0, 1),
     }
 
 
@@ -215,6 +231,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{p['hz']:.0f} Hz ({p['db']:.0f} dB)" for p in sp["top_peaks"]))
     bands = sp["bands_db"]
     print("  bands: " + "  ".join(f"{k} {v:.1f} dB" for k, v in bands.items()))
+    bands5 = sp["bands5_db"]
+    print("  five-band: " + "  ".join(f"{k} {v:.1f} dB" for k, v in bands5.items()))
     print(f"  6-8 kHz hiss share: {sp['hiss_ratio_db']:.1f} dB")
     return 0
 

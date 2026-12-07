@@ -27,7 +27,8 @@ EMSCRIPTEN_KEEPALIVE void nimb_offline_init(void)
 
 EMSCRIPTEN_KEEPALIVE void nimb_offline_patch(uint32_t ch, uint32_t slot, uint32_t type,
                                              int8_t p0, int8_t p1, int8_t p2, int8_t p3,
-                                             uint8_t bypass)
+                                             int8_t p4, int8_t p5, int8_t p6, int8_t p7,
+                                              uint8_t bypass)
 {
     if (ch >= NIMB_CH || slot >= NIMB_SLOTS || type >= NIMB_FX_N)
         return;
@@ -37,6 +38,24 @@ EMSCRIPTEN_KEEPALIVE void nimb_offline_patch(uint32_t ch, uint32_t slot, uint32_
     offline_set.ch[ch].fxparam[slot][1] = p1;
     offline_set.ch[ch].fxparam[slot][2] = p2;
     offline_set.ch[ch].fxparam[slot][3] = p3;
+    offline_set.ch[ch].fxparam[slot][4] = p4;
+    offline_set.ch[ch].fxparam[slot][5] = p5;
+    offline_set.ch[ch].fxparam[slot][6] = p6;
+    offline_set.ch[ch].fxparam[slot][7] = p7;
+}
+
+/* Measurement helpers for catalogue sweeps: ground-truth defaults/class
+ * straight from the engine, so sweeps never paraphrase the catalogue. */
+EMSCRIPTEN_KEEPALIVE int nimb_offline_fx_class(uint32_t type)
+{
+    return type < NIMB_FX_N ? (int)nimb_fx_class((uint8_t)type) : -1;
+}
+
+EMSCRIPTEN_KEEPALIVE int8_t *nimb_offline_fx_defaults(uint32_t type)
+{
+    static int8_t p[NIMB_FX_PARAMS];
+    nimb_fx_defaults((uint8_t)type, p);
+    return p;
 }
 
 EMSCRIPTEN_KEEPALIVE void nimb_offline_apply(void)
@@ -126,7 +145,7 @@ EMSCRIPTEN_KEEPALIVE uint32_t nimb_offline_growth(void)
 
 EMSCRIPTEN_KEEPALIVE float *nimb_offline_debug(void)
 {
-    static float values[12];
+    static float values[16];
     nimb_engine_debug(values);
     return values;
 }

@@ -5,14 +5,19 @@ usb_manufacturer = "NIMB"
 usb_product = "NIMB-101 FM-1"
 o2 = ["engine/*.c"]              # DSP units, compiled separately at -O2
 words = "words.tsv"
+ram_layout = "packed"            # one SRAM budget: .data/.bss + 304 KiB pool packed (fixed regions overflow)
 ble = false                      # no Bluetooth: no radio, no AC79 SDK needed
 companion = true                 # saved settings as a file for a page (app.h APP_FILE_OBJS)
+backup = true                    # backup/restore of the saved objects over USB (app.h APP_BACKUP_*)
+backup_holds = "the live settings object and the four user presets"
+install = "https://Tower0fSilence.github.io/NIMB-101/install/"
+screenshot = "app/docs/img/screen-mixer.png"
 # the site (tools/make_site.py, tools/publish_site.sh)
 tagline = "a no-input mixing board for the FM-1"
-repo = "https://github.com/CHANGEME/nimb-101"
+repo = "https://github.com/Tower0fSilence/NIMB-101"
 licence = "MPL-2.0"
-credits = "Built on fm1-base and felucca-bsp by Charles Vestal and Leo Kuroshita."
+credits = "Effect models are pinned from the hardware they name; see the manual's evidence register."
 # firmware.json, for firmware hubs (docs/FIRMWARE-JSON.md)
 author = "NIMB"
-description = "A no-input mixing board: four channels, a feedback matrix, and a chain of effects in every loop. There are no oscillators. The sound is the effects feeding back into themselves, played by gain and routing."
+description = "A no-input mixing board: four identical channel strips, a chain of effects in every loop and a post-loop monitor matrix. There are no oscillators. The sound is the effects feeding back into themselves, played by gain and routing."
 tags = ["experimental", "synth"]

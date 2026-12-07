@@ -1,9 +1,9 @@
 // NIMB-101 offline WAV renderer page.  The audio comes from app/render/render.c,
 // which calls the same engine.c as the firmware and the browser emulator.
-import createModule from "./render_wasm.js?v=e2dirt35";
+import createModule from "./render_wasm.js?v=n4zero43";
 
 const $ = (id) => document.getElementById(id);
-const PHYSICAL_RATE = 44117;       // device: 750000/17 Hz; WAV headers need an integer
+const PHYSICAL_RATE = 44100;       // the NIMB core's own rate; WAV headers use the same integer
 let Module, api, ready = false;
 let lastUrl = null;
 
@@ -11,8 +11,11 @@ function setStatus(text) { $("status").textContent = text; }
 
 function applyPatch(name)
 {
+  /* The panel has up to eight stored controls; legacy patches only fill four. */
+  const fx = (c, s, t, p0, p1, p2, p3, p4 = 0, p5 = 0, p6 = 0, p7 = 0, byp = 0) =>
+    api.fx(c, s, t, p0, p1, p2, p3, p4, p5, p6, p7, byp);
   const clear = () => {
-    for (let c = 0; c < 4; c++) for (let s = 0; s < 4; s++) api.fx(c, s, 0, 0, 0, 0, 0, 0);
+    for (let c = 0; c < 4; c++) for (let s = 0; s < 4; s++) fx(c, s, 0, 0, 0, 0, 0);
   };
   if (name === "default") {
     api.init();                 // restore the firmware's own insert chain
@@ -20,14 +23,23 @@ function applyPatch(name)
     clear();
   } else if (name === "delay") {
     clear();
-    api.fx(1, 0, 20, 40, 90, 96, 0, 0);
-  } else if (name === "filter") {
+    fx(1, 0, 21, 40, 90, 96, 0);     /* Boss DM-2 */
+  } else if (name === "phase") {
     clear();
-    api.fx(0, 0, 19, 80, 0, 0, 0, 0);
+    fx(0, 0, 19, 20, 0, 0, 0);       /* MXR Phase 90 */
   } else if (name === "dirt") {
     clear();
-    api.fx(0, 0, 5, 80, -10, -10, 20, 0);   /* RODENT */
-    api.fx(2, 0, 18, 80, 0, -8, 60, 0);     /* SUBFUZZ, with its sub octave */
+    fx(0, 0, 5, 80, -10, -10, 20);   /* Pro Co RAT */
+    fx(2, 0, 18, -8, 0, 0, 80);      /* Boss FZ-2, FUZZ II fixed */
+  } else if (name === "reverb") {
+    clear();
+    fx(0, 0, 26, 64, 64, 96, 0);     /* RV-6 HALL: TIME, TONE, E.LEVEL */
+  } else if (name === "ring") {
+    clear();
+    fx(0, 0, 76, 64, 0, 64, 96, 64, 0, 0); /* MF-102: FREQ/RATE/LFO/MIX/DRIVE/SIN/LO */
+  } else if (name === "spring") {
+    clear();
+    fx(0, 0, 95, 96, 96, 64, 64, 0, 0, 0); /* True Spring short tank */
   }
   api.apply();
 }
@@ -35,8 +47,8 @@ function applyPatch(name)
 function applyRenderSettings()
 {
   for (let c = 0; c < 4; c++) {
-    const v = Number(document.getElementById("loop_t" + c).value) || 251;
-    api.loopTime(c, Math.max(16, Math.min(1024, v)));
+    const v = Number(document.getElementById("loop_t" + c).value) || 150;
+    api.loopTime(c, Math.max(32, Math.min(3072, v)));
   }
   api.drift(
     Number(document.getElementById("drift_depth").value) || 0,
@@ -126,7 +138,7 @@ async function render()
       samples += 2;
 
       // A cheap high-band share meter.  It is not a spectrum, but it catches
-      // the shaped 12-bit hiss that peak/RMS alone looked past in E2.
+      // the shaped 16-bit hiss that peak/RMS alone looked past in E2.
       const mono = (ql + qr) * 0.5;
       const hy = hpA * (hpPrevY + mono - hpPrevX);
       hpPrevX = mono;
@@ -171,13 +183,13 @@ async function render()
   $("go").disabled = false;
 }
 
-createModule().then((m) => {
+createModule({ locateFile: (p) => p + "?v=n4zero43" }).then((m) => {
   Module = m;
   window.nimbModule = m;          // measurement hooks: HEAP access for quick sweeps
   api = {
     init: m.cwrap("nimb_offline_init", null, []),
     apply: m.cwrap("nimb_offline_apply", null, []),
-    fx: m.cwrap("nimb_offline_patch", null, ["number", "number", "number", "number", "number", "number", "number", "number"]),
+    fx: m.cwrap("nimb_offline_patch", null, ["number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number", "number"]),
     loop: m.cwrap("nimb_offline_loop", null, ["number", "number", "number", "number", "number", "number", "number"]),
     eq: m.cwrap("nimb_offline_eq", null, ["number", "number", "number", "number"]),
     loopTime: m.cwrap("nimb_offline_loop_time", null, ["number", "number"]),
@@ -187,7 +199,7 @@ createModule().then((m) => {
     growth: m.cwrap("nimb_offline_growth", "number", []),
     debug: () => {
       const p = m.cwrap("nimb_offline_debug", "number", [])();
-      return Array.from(new Float32Array(m.HEAP32.buffer, p, 12));
+      return Array.from(new Float32Array(m.HEAP32.buffer, p, 16));
     },
     inject: m.cwrap("nimb_offline_inject", null, ["number", "number"]),
     render: m.cwrap("nimb_offline_render", null, ["number", "number"]),

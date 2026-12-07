@@ -6,9 +6,8 @@
 # For a firmware laid out as fm1-base's template expects (the app in app/, fm1-base in base/ with felucca-bsp in
 # base/bsp/, ./build.sh running base/tools/build.py app, tests/run_tests.sh). Move this file to the repository's
 # root, as .github/workflows/release.yml. The lines a firmware changes are marked "# <- yours":
-#   - the concurrency group and the release title: the firmware's name (TEMPLATE)
-#   - pkg=template, twice (build and test): fm1.toml's name in lower case, which names the build's files
-#     (app/build/template.fwsc, template-X.Y.fwsc, template.bin, template-X.Y.rfm1)
+#   - filled in for NIMB-101: concurrency group nimb-101-release, title NIMB-101,
+#     pkg=nimb-101 (build and test), naming app/build/nimb-101.fwsc etc.
 #   - any other assets beside the package, the app, the .rfm1 and firmware.json (LOOM-8's resource region, CTL-1's
 #     build without Bluetooth)
 #   - the tests: anything they need beside this repository (reference sources at fixed commits), or tests-block
@@ -23,7 +22,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: template-release-${{ github.ref }}             # <- yours
+  group: nimb-101-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -36,7 +35,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TITLE: TEMPLATE                                  # <- yours
+          TITLE: NIMB-101
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" != refs/tags/* ]]; then exit 0; fi
@@ -65,7 +64,7 @@ jobs:
       tests-block: true
       build: |
         set -euo pipefail
-        pkg=template                                       # <- yours
+        pkg=nimb-101
         # the builder checks out without submodules: fm1-base (base/) and its felucca-bsp (base/bsp/), at the
         # commits this one links
         git submodule update --init --recursive
@@ -114,7 +113,7 @@ jobs:
         # <- yours: any other assets, into build/release-assets/
       test: |
         set -euo pipefail
-        pkg=template                                       # <- yours
+        pkg=nimb-101
         [ -f "app/build/$pkg.fwsc" ]
         # <- yours: anything the tests need beside this repository, fetched at fixed commits
         sh tests/run_tests.sh

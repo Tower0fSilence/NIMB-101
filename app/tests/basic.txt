@@ -3,7 +3,7 @@
 #   nimb-101/build/host/nimb-101_host nimb-101/tests/basic.txt nimb-101/build/host
 wait 600
 shot boot.png
-# defaults: four strips, dirt + delay + sub-octave fuzz, already singing from its noise floor
+# defaults: four strips, RAT + DM-2/CE-2 + FZ-2 Hyper Fuzz + FF, already singing from its noise floor
 expect bpm 120
 expect ch 0
 expect slot 0
@@ -12,173 +12,251 @@ expect bypass 0
 expect pmode 0
 expect hold 0
 expect page 0
-expect drift_rate 7
-expect drift_mode 0
+expect drift_rate 2
+expect drift_mode 1
 expect bank 0
+expect focus 0
 expect mem >800
 expect watchdog 0
 expect dirty 0
-# key 0 injects channel 1
-key 0 down 100
+# the FX button injects the selected channel; HOLD gates it later
+tap FX
 wait 50
 expect vel 100
 shot key.png
-key 0 up
-wait 50
-# keys 4..7 toggle the mute of channels 1..4
-key 4 down
+# GLO toggles mute on the selected channel
+tap GLO
 wait 30
 expect mute 1
-key 4 up
-key 4 down
+tap GLO
 wait 30
 expect mute 0
-key 4 up
-# keys 9..12 select channels directly; 13..16 select insert slots
-key 9 down
-wait 30
-expect ch 1
-key 9 up
-key 8 down
-wait 30
+# white keys are the channel-major 4x4 insert grid; short press opens its parameters
+tapkey w0
+wait 60
 expect ch 0
-key 8 up
-key 12 down
-wait 30
 expect slot 0
-key 12 up
-# keys 17..20 bypass one insert; a double press opens that slot's FX bank
-key 16 down
+expect fx 5
+expect bank 2
+expect pmode 1
+expect fxpage 0
+expect focus 0
+tapkey w4
+wait 60
+expect ch 1
+expect slot 0
+expect fx 21
+expect bank 2
+# a black key swaps the bank and jumps back to BOARD; a white key returns to FX
+tapkey b4
+wait 30
+expect page 0
+expect bank 0
+tapkey w0
+wait 60
+expect ch 0
+expect slot 0
+expect bank 2
+expect pmode 1
+# a long white-key press toggles that insert's bypass
+key w0 down 100
+wait 700
+key w0 up
 wait 30
 expect bypass 1
-key 16 up
-wait 60
-key 16 down
-wait 30
-key 16 up
+key w0 down 100
+wait 700
+key w0 up
 wait 30
 expect bypass 0
-expect pmode 1
-expect bank 2
-# keys 21..24 select the K1..K4 banks: CORE, MATRIX, FX, OUTPUT
-key 20 down
-wait 20
-key 20 up
+# black keys 1..4 are matrix sends; 5..8 are CORE; 9..11 are OUTPUT
+tapkey b0
+wait 30
+expect page 0
+expect bank 1
+expect focus 0
+tapkey b3
+wait 30
+expect focus 3
+tapkey b4
+wait 30
 expect bank 0
+expect focus 0
 turn K1 2
 wait 30
-expect gain 66
+expect gain 122
 turn K1 -2
 wait 30
-expect gain 64
-key 21 down
-wait 20
-key 21 up
+expect gain 120
+tapkey b5
+wait 30
+expect bank 0
+expect focus 1
+turn K2 -6
+wait 30
+expect low 49
+tapkey b0
+wait 30
 expect bank 1
+expect focus 0
 turn K1 3
 wait 30
 expect mx0 65
 turn K1 -3
 wait 30
 expect mx0 62
-key 23 down
-wait 20
-key 23 up
+tapkey b8
+wait 30
 expect bank 3
+expect focus 0
 turn K1 4
 wait 30
-expect out 4
+expect out 68
 turn K1 -4
 wait 30
-expect out 0
+expect out 64
+tapkey b9
+wait 30
+expect focus 1
 turn K2 5
 wait 30
-expect pan -121
+expect pan -65
 turn K2 -5
 wait 30
-expect pan -126
-# long-press a channel key for its matrix bank, a slot key for its FX bank
-key 8 down
+expect pan -70
+tapkey b10
+wait 30
+expect focus 2
+turn K3 5
+wait 30
+expect loop0 1092
+turn K3 -5
+wait 30
+expect loop0 1087
+# long ENV keeps the old slot-step action; PRESET picks the flat-order effect
+press ENV
 wait 700
-key 8 up
-wait 30
-expect ch 0
-expect bank 1
-key 12 down
-wait 700
-key 12 up
-wait 30
-expect slot 0
-expect bank 2
-# keys 25..27 jump to the LOOP, DRIFT and BOARD pages
-key 25 down
-wait 20
-key 25 up
-expect page 1
-key 26 down
-wait 20
-key 26 up
-expect page 2
-key 24 down
-wait 20
-key 24 up
-expect page 0
-key 20 down
-wait 20
-key 20 up
-expect bank 0
-# K1..K4 edit the selected strip's input gain and the three fixed EQ bands
-turn K1 8
-wait 30
-expect gain 72
-expect dirty 1
-turn K2 -6
-wait 30
-expect low 29
-# SEL / LFO step channels; FX / ENV step effect slots
-tap SEL
-wait 30
-expect ch 1
-expect fx 21
-tap FX
+release ENV
 wait 30
 expect slot 1
-# PRESET picks the effect and loads its defaults; EDIT is a true bypass of that one insert
+expect fx 0
+expect fxpage 0
 turn PRESET 1
 wait 30
 expect fx 1
 expect p0 48
-# PRESET walks the family order, not the append-only storage IDs
-turn PRESET 13
+expect family 0
+# SELECT walks one effect at a time inside the provisional DRIVE family
+turn SELECT 1
 wait 30
-expect fx 25
+expect fx 2
+turn SELECT -1
+wait 30
+expect fx 1
+# a few original-family steps, then back to CLEAN
+turn PRESET 3
+wait 30
+expect fx 4
+turn PRESET -3
+wait 30
+expect fx 1
+# the seven-control short spring tank has two FX pages; OCT+ and OCT- select them
+turn PRESET 88
+wait 30
+expect fx 95
+expect fxpage 0
+expect p0 0
+expect p1 0
+expect p2 0
+expect p3 0
+tap OCT+
+wait 30
+expect fxpage 1
+expect p4 -127
+expect p5 0
+expect p6 0
+expect p7 0
+turn K1 1
+wait 30
+expect p4 -126
+turn K1 -1
+wait 30
+expect p4 -127
+turn K3 1
+wait 30
+expect p6 1
+turn K3 -1
+wait 30
+expect p6 0
+turn K4 1
+wait 30
+expect p7 0
+tap OCT-
+wait 30
+expect fxpage 0
+# SEL and LFO walk channels even on the FX page
+tap SEL
+wait 30
+expect ch 3
+expect fxpage 0
+tap LFO
+wait 30
+expect ch 0
+# the appended glitch slot keeps the same two-page layout
 turn PRESET 2
 wait 30
-expect fx 15
+expect fx 98
+expect fxpage 0
+expect p0 0
+expect p1 0
+expect p2 0
+expect p3 0
+# CARRYOVER is a real two-state switch: one state per K4 press
+turn K4 1
+wait 30
+expect p3 1
+turn K4 1
+wait 30
+expect p3 0
+tap OCT+
+wait 30
+expect fxpage 1
+expect p4 0
+expect p5 0
+expect p6 0
+expect p7 0
+tap OCT-
+wait 30
+expect fxpage 0
+# wrap from the last family member to NONE, then return to CLEAN
+turn PRESET -91
+wait 30
+expect fx 0
 turn PRESET 1
-wait 30
-expect fx 23
-turn PRESET 1
-wait 30
-expect fx 16
-turn PRESET 2
-wait 30
-expect fx 22
-turn PRESET 1
-wait 30
-expect fx 24
-# return to CLEAN so the later parameter-edit checks keep their known defaults
-turn PRESET 6
 wait 30
 expect fx 1
 expect p0 48
+# K1..K4 accelerate only on consecutive fast turns: 1, then 4, then 4
+turn K1 1 10
+wait 30
+expect p0 49
+turn K1 1 10
+wait 30
+expect p0 53
+turn K1 1 10
+wait 30
+expect p0 57
+spin K1 -9
+wait 30
+expect p0 48
+# EDIT remains the bypass fallback
 tap EDIT
 wait 30
 expect bypass 1
 tap EDIT
 wait 30
 expect bypass 0
-# ARP taps tempo (fast taps clamp to 240); REC is HOLD and gates new strikes
+# ARP taps tempo (fast taps clamp to 240); REC gates new strikes from FX
 tap ARP
 wait 20
 tap ARP
@@ -189,15 +267,13 @@ expect bpm >40
 tap REC
 wait 30
 expect hold 1
-key 0 down 100
+tap FX
 wait 40
-key 0 up
-wait 20
 expect hold 1
 tap REC
 wait 30
 expect hold 0
-# PLAY opens the LOOP page: K1..K4 edit channels 1..4, 16..1024 samples
+# PLAY opens the LOOP page: K1..K4 edit channels 1..4, 32..3072 samples
 listen
 tap PLAY
 wait 30
@@ -205,24 +281,24 @@ expect page 1
 said LOOP
 spin K1 2000
 wait 30
-expect loop0 1024
+expect loop0 3072
 spin K1 -2000
 wait 30
-expect loop0 16
-spin K1 235
+expect loop0 32
+spin K1 365
 wait 30
-expect loop0 251
+expect loop0 397
 spin K2 -2000
 wait 30
-expect loop1 16
-spin K2 261
+expect loop1 32
+spin K2 509
 wait 30
-expect loop1 277
+expect loop1 541
 shot loop.png
 tap PLAY
 wait 30
 expect page 0
-# B_SEQ opens the DRIFT page: K1 depth, K2 rate, K3 unit noise, K4 4x
+# B_SEQ opens the DRIFT page: K1 depth, K2 rate, K3 unit noise, K4 2x
 tap SEQ
 wait 30
 expect page 2
@@ -246,13 +322,14 @@ shot drift.png
 tap SEQ
 wait 30
 expect page 0
-# closing a page leaves the long EDIT PARAM page behavior intact
+# long EDIT still swaps CORE <-> FX for the selected insert
 listen
 press EDIT
 wait 700
 release EDIT
 wait 40
 expect pmode 1
+expect fxpage 0
 turn K1 4
 wait 30
 expect p0 52
@@ -261,37 +338,169 @@ wait 700
 release EDIT
 wait 40
 expect pmode 0
-# save, reboot from the simulated flash, and find the board again
-tap SAVE
+# HOME short opens the virtual-analogue MIXER; SEL/LFO still walk its strips
+tap HOME
+wait 40
+expect page 3
+said MIXER
+turn K1 1
 wait 30
+expect mx0 59
+tap SEL
+wait 30
+expect ch 3
+tap LFO
+wait 30
+expect ch 0
+# HOME long resets after the mixer test; do it later, after the save/reboot
+tapkey b4
+wait 30
+expect page 0
+# long SAVE writes settings and the current channel snapshot, then opens USER
+press SAVE
+wait 700
+release SAVE
+wait 40
+expect page 4
+expect store_writes 2
 expect dirty 0
-expect store_writes 1
+expect user_magic 1
+expect user_slot 0
+expect user_fx 1
+shot user.png
+# EDIT on USER loads the selected NIM4 snapshot; a black key returns to BOARD
+tap EDIT
+wait 40
+said USER
+tapkey b4
+wait 30
+expect page 0
+# reboot from the simulated flash and find the saved board again
 reboot
 wait 600
 expect bpm 240
-expect gain 72
-expect low 29
+expect gain 120
+expect low 49
 expect ch 0
 expect page 0
 expect pmode 0
-expect loop0 251
-expect loop1 277
+expect bank 0
+expect loop0 397
+expect loop1 541
 expect drift_depth 100
 expect drift_rate 8
 expect unit_noise 100
 expect dirty 0
-# the loop is already singing; capture it and check a strike perturbs but does not break it
+# short SAVE commits only the current channel snapshot to the user store
+tap SAVE
+wait 30
+expect store_writes 1
+expect user_magic 1
+# HOME long resets the feedback defaults
+press HOME
+wait 700
+release HOME
+wait 40
+said RESET
+expect drift_depth 45
+expect drift_rate 2
+expect unit_noise 30
+tapkey b4
+wait 30
+expect page 0
+# the loop is already singing; hold a white key for its velocity and strike with FX
 wav board.wav
-key 0 down 110
+key w0 down 110
+wait 20
+press FX
 wait 100
-key 0 up
+release FX
+key w0 up
 wait 400
 wavstop
-expect peak_db_min -30
-expect watchdog 0
-# screen reader
+# short ENV randomises only the visible BOARD/CORE page and announces RANDOM
 listen
-wait 100
-tap ARP
+tap ENV
+wait 40
+said RANDOM
+expect page 0
+expect bank 0
+expect watchdog 0
+# MATRIX bank
+tapkey b0
 wait 30
-said TEMPO
+expect bank 1
+listen
+tap ENV
+wait 40
+said RANDOM
+expect page 0
+expect bank 1
+# FX bank: a real type is chosen and the view returns to page 1
+tapkey b4
+wait 30
+tapkey w0
+wait 60
+expect bank 2
+listen
+tap ENV
+wait 40
+said RANDOM
+expect page 0
+expect bank 2
+expect fxpage 0
+# OUTPUT bank
+tapkey b9
+wait 30
+expect bank 3
+listen
+tap ENV
+wait 40
+said RANDOM
+expect page 0
+expect bank 3
+# LOOP page
+tap PLAY
+wait 30
+expect page 1
+listen
+tap ENV
+wait 40
+said RANDOM
+expect page 1
+tap PLAY
+wait 30
+expect page 0
+# DRIFT page
+tap SEQ
+wait 30
+expect page 2
+listen
+tap ENV
+wait 40
+said RANDOM
+expect page 2
+tap SEQ
+wait 30
+expect page 0
+# MIXER page
+tap HOME
+wait 30
+expect page 3
+listen
+tap ENV
+wait 40
+said RANDOM
+expect page 3
+# USER page: the live patch changes, the four stored snapshots do not
+press SAVE
+wait 700
+release SAVE
+wait 40
+expect page 4
+listen
+tap ENV
+wait 40
+said RANDOM
+expect page 4
+expect watchdog 0

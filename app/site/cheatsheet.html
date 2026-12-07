@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NIMB-101 — Cheat Sheet</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; background: #0c0914; color: #d8d3e8; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 30px; margin: 4px 0 2px; color: #e8e2f5; letter-spacing: .5px; }
+  h1 .pink { color: #d678d8; }
+  .sub { color: #9688ad; margin: 0 0 18px; }
+  h2 { font-size: 17px; margin: 26px 0 8px; color: #d678d8; text-transform: uppercase; letter-spacing: 1px; }
+  p { line-height: 1.45; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0 4px; font-size: 14.5px; }
+  th, td { text-align: left; padding: 5px 10px 5px 0; vertical-align: top; border-bottom: 1px solid #241b3d; }
+  th { color: #9688ad; font-weight: 600; width: 30%; }
+  td.k { white-space: nowrap; font-weight: 600; color: #e8e2f5; width: 30%; }
+  .flow { background: #171129; border: 1px solid #2b2050; border-radius: 8px; padding: 10px 14px; font-size: 14.5px; line-height: 1.5; }
+  .flow b { color: #add3d3; }
+  ul { margin: 6px 0; line-height: 1.5; padding-left: 20px; }
+  .pink-t { color: #d678d8; font-weight: 700; }
+  .crimson { color: #ff4054; font-weight: 700; }
+  .dim { color: #9688ad; }
+  footer { margin-top: 34px; color: #9688ad; font-size: 13.5px; }
+  a { color: #add3d3; }
+  @media print {
+    :root { color-scheme: light; }
+    body { background: #fff; color: #111; }
+    h1, h2, td.k { color: #111; } h1 .pink, h2 { color: #a01070; }
+    .flow { background: #fff; border-color: #999; } .flow b { color: #111; }
+    th, td { border-bottom-color: #ccc; } .sub, .dim, footer { color: #444; }
+    a { color: #065a7a; }
+  }
+</style>
+</head>
+<body>
+<main>
+<h1>NIMB<span class="pink">-101</span> cheat sheet</h1>
+<p class="sub">No-input mixing board for the FM-1. Four identical strips, each a feedback loop through four effect inserts. No oscillators — the desk sings from its own noise.</p>
+
+<div class="flow">
+<b>Signal flow (per strip):</b> board noise → preamp → strip EQ → <b>4 inserts</b> (mono) → post-EQ trim → out gain/pan → <b>own loop only</b> → back round again.
+The 4×4 matrix is <b>post-loop monitor routing only</b> — strips never feed each other.
+</div>
+
+<h2>First boot (factory)</h2>
+<table>
+<tr><th>Blank desk</th><td>Every insert slot empty (<b>NONE</b>), every OUT volume <b>0</b> (unity)</td></tr>
+<tr><th>Every strip</th><td>Gain <b>0</b> · EQ low/mid/high <b>0 / 0 / 0</b> · pan <b>0</b> · loop <b>420</b> samples</td></tr>
+<tr><th>Drift</th><td>Depth 25 · rate 0.5 Hz OU walk · unit noise 3 · 2× clippers on</td></tr>
+</table>
+
+<h2>Knobs, by page</h2>
+<table>
+<tr><td class="k">SEL / LFO buttons</td><td>Previous / next channel — on <b>every</b> page</td></tr>
+<tr><td class="k">HOME &amp; MIXER pages</td><td><b>SELECT</b> knob = channel · <b>ALGO</b> = pan · <b>PRESET</b> = input gain<br>
+K1–K4 CORE row: <b>LOW / MID / HIGH / VOL</b>. Long EDIT swaps to OUTPUT row: <b>GAIN / PAN / LOOP / MUTE</b> (both rows stay visible; long EDIT swaps back)</td></tr>
+<tr><td class="k">EFFECT page</td><td><b>SELECT</b> = insert slot (announces that slot's effect) · <b>ALGO</b> = jump effect family · <b>PRESET</b> = step effects in catalogue order<br>
+K1–K4 = the four controls on the current FX page. Empty page 2 shows <b>PAGE 2 EMPTY</b> and K1–K4 do nothing</td></tr>
+<tr><td class="k">CORE page (black keys 5–8)</td><td>K1–K4 = <b>LOW / MID / HIGH / VOL</b> of the selected channel (long EDIT → OUTPUT page)</td></tr>
+<tr><td class="k">OUTPUT page (black keys 9–11)</td><td>K1–K4 = <b>GAIN / PAN / LOOP / MUTE</b> of the selected channel (CW mutes, CCW unmutes; long EDIT → CORE page)</td></tr>
+<tr><td class="k">LOOP page (PLAY)</td><td>K1–K4 = loop length CH1–CH4 (max = <b>FREEZE</b>)</td></tr>
+<tr><td class="k">DRIFT page (SEQ)</td><td>K1 depth · K2 rate · K3 unit noise · K4 2× clippers</td></tr>
+<tr><td class="k">USER page (presets)</td><td>See “Saving presets” below — SELECT walks preset slots silently</td></tr>
+</table>
+
+<h2>Buttons &amp; keys</h2>
+<table>
+<tr><td class="k">White keys 1–16</td><td>Short: open that insert · Long (~0.6 s): toggle its bypass</td></tr>
+<tr><td class="k">Black keys 1–11</td><td>1–4 select channel on HOME · 5–8 open the CORE page (LOW/MID/HIGH/VOL) · 9–11 open the OUTPUT page (GAIN/PAN/LOOP/MUTE)</td></tr>
+<tr><td class="k">FX button</td><td>Open the effect catalogue (family headline). SELECT/PRESET step, ALGO jumps family; press FX or short EDIT to assign to the first empty slot (CH1 FX1 first)</td></tr>
+<tr><td class="k">GLO</td><td>Mute / unmute selected channel</td></tr>
+<tr><td class="k">PLAY / SEQ</td><td>LOOP page / DRIFT page (press again → HOME)</td></tr>
+<tr><td class="k">HOME short</td><td>HOME mixer ↔ detailed MIXER page</td></tr>
+<tr><td class="k">HOME long</td><td>Reset everything to factory defaults</td></tr>
+<tr><td class="k">EDIT short</td><td>Toggle bypass of selected insert (on USER page: load the preset)</td></tr>
+<tr><td class="k">EDIT long</td><td>Swap CORE ↔ OUTPUT bank (mixer pages) or CORE ↔ FX bank (elsewhere; on USER: load the preset)</td></tr>
+<tr><td class="k">ENV short / long</td><td>Randomize the visible page only / previous insert slot</td></tr>
+<tr><td class="k">ARP</td><td>Tap tempo, 0.01–20 Hz (shown in Hz) — scales tempo/LFO effect rates and delay times</td></tr>
+<tr><td class="k">REC</td><td><b>Panic mute</b>: short press mutes every channel and the main out; long press unmutes everything</td></tr>
+<tr><td class="k">OCT− / OCT+</td><td>FX page 1 / FX page 2</td></tr>
+</table>
+
+<h2>Saving presets</h2>
+<p><b>Long-press SAVE</b> opens the preset menu (four big-text slots, nothing written yet) →
+<b>turn SELECT</b> to choose a slot (the HERE cursor follows the knob) →
+<b>one short SAVE press</b> writes the whole live patch — every channel, loop length
+and insert — into that slot: <span class="pink-t">SAVED SLOT n</span>.
+Saved slots read <b>SAVED</b> in bright ink; never-saved slots read <b>EMPTY</b> in dim ink.
+Short SAVE elsewhere commits straight to the current channel's slot. <b>EDIT</b> on the
+preset menu loads the selected preset.</p>
+
+<h2>Rules worth remembering</h2>
+<ul>
+<li><b>Knob speed:</b> every detent counts in full. K1–K4 accelerate per detent (×1, then ×2 under 120 ms, ×4 under 60 ms). Switches move one state per action; OUTPUT-row MUTE is by direction (clockwise mutes).</li>
+<li><b>Pitch comes from loop length</b> (discrete comb teeth). EQ only selects <i>which</i> tooth wins — turning LOW up with MID/HIGH down jumps the pitch to the fundamental and locks there; that is mode selection, not a fault.</li>
+<li><b>FREEZE:</b> set a loop to maximum and it replays forever through the inserts; shorten it to thaw.</li>
+<li><b>Bypass is true bypass</b> — the bare loop still sings. Bypassed inserts show <span class="crimson">crimson</span>. To silence a strip use GLO mute, OUT (VOL) or GAIN.</li>
+<li><b>Randomizer (ENV short)</b> touches only the visible page; nothing reaches flash until SAVE.</li>
+<li><b>New insert / new effect</b> returns to FX page 1 with that effect's defaults loaded.</li>
+</ul>
+
+<footer>
+More detail: <a href="../manual/">Manual</a> ·
+<a href="../emu/">Browser emulator</a> ·
+<a href="../install/">Install</a> ·
+<a href="../backup/">Backup &amp; restore</a> ·
+<a href="../companion/">Companion settings file</a>
+</footer>
+</main>
+</body>
+</html>
