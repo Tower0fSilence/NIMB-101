@@ -1,0 +1,2328 @@
+{
+ "fails": [],
+ "warns": [],
+ "retired": [
+  11,
+  13,
+  14,
+  17,
+  20,
+  86,
+  97
+ ],
+ "cases": [
+  {
+   "id": 0,
+   "enum": "NIMB_FX_NONE",
+   "name": "NONE",
+   "topo": "TOPO_NONE",
+   "path": "none",
+   "params": [],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 1,
+   "enum": "NIMB_FX_CLEAN",
+   "name": "CLEAN",
+   "topo": "TOPO_CLEAN",
+   "path": "dirt_process",
+   "params": [
+    "GAIN"
+   ],
+   "defaults": [
+    48,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 2,
+   "enum": "NIMB_FX_TREBLE",
+   "name": "TREBLE",
+   "topo": "TOPO_TREBLE",
+   "path": "dirt_process",
+   "params": [
+    "BOOST SET"
+   ],
+   "defaults": [
+    -8,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 3,
+   "enum": "NIMB_FX_SCREAM",
+   "name": "SCREAM",
+   "topo": "TOPO_SOFT",
+   "path": "dirt_process",
+   "params": [
+    "OVERDRIVE",
+    "TONE",
+    "LEVEL"
+   ],
+   "defaults": [
+    72,
+    0,
+    -6,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 4,
+   "enum": "NIMB_FX_PONY",
+   "name": "PONY",
+   "topo": "TOPO_SOFT",
+   "path": "dirt_process",
+   "params": [
+    "GAIN",
+    "TREBLE",
+    "OUTPUT"
+   ],
+   "defaults": [
+    60,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 5,
+   "enum": "NIMB_FX_RODENT",
+   "name": "RODENT",
+   "topo": "TOPO_HARD",
+   "path": "dirt_process",
+   "params": [
+    "DISTORTION",
+    "FILTER",
+    "VOLUME"
+   ],
+   "defaults": [
+    80,
+    -10,
+    -10,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 6,
+   "enum": "NIMB_FX_DS1",
+   "name": "DS1",
+   "topo": "TOPO_HARD",
+   "path": "dirt_process",
+   "params": [
+    "DIST",
+    "TONE",
+    "LEVEL"
+   ],
+   "defaults": [
+    70,
+    0,
+    -8,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 7,
+   "enum": "NIMB_FX_DISTP",
+   "name": "DIST+",
+   "topo": "TOPO_SOFT",
+   "path": "dirt_process",
+   "params": [
+    "OUTPUT",
+    "DISTORTION"
+   ],
+   "defaults": [
+    -10,
+    76,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 8,
+   "enum": "NIMB_FX_OD250",
+   "name": "OD250",
+   "topo": "TOPO_SOFT",
+   "path": "dirt_process",
+   "params": [
+    "GAIN",
+    "LEVEL"
+   ],
+   "defaults": [
+    68,
+    -6,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 9,
+   "enum": "NIMB_FX_OCD",
+   "name": "OCD",
+   "topo": "TOPO_HARD",
+   "path": "dirt_process",
+   "params": [
+    "DRIVE",
+    "TONE",
+    "VOLUME",
+    "HP/LP"
+   ],
+   "defaults": [
+    70,
+    6,
+    -6,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 10,
+   "enum": "NIMB_FX_HM1",
+   "name": "HM1",
+   "topo": "TOPO_HARD",
+   "path": "dirt_process",
+   "params": [
+    "DIST",
+    "COLOR MIX H",
+    "LEVEL",
+    "COLOR MIX L"
+   ],
+   "defaults": [
+    80,
+    10,
+    -10,
+    30,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 12,
+   "enum": "NIMB_FX_METAL",
+   "name": "METAL",
+   "topo": "TOPO_HARD",
+   "path": "dirt_process",
+   "params": [
+    "DIST",
+    "LEVEL",
+    "MIDDLE",
+    "MID FREQ"
+   ],
+   "defaults": [
+    82,
+    -12,
+    0,
+    20,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 15,
+   "enum": "NIMB_FX_PUFF",
+   "name": "PUFF",
+   "topo": "TOPO_FUZZ",
+   "path": "dirt_process",
+   "params": [
+    "SUSTAIN",
+    "TONE",
+    "VOLUME"
+   ],
+   "defaults": [
+    76,
+    0,
+    -8,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 16,
+   "enum": "NIMB_FX_FF",
+   "name": "FF",
+   "topo": "TOPO_FUZZ",
+   "path": "dirt_process",
+   "params": [
+    "FUZZ",
+    "VOLUME"
+   ],
+   "defaults": [
+    70,
+    -10,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 18,
+   "enum": "NIMB_FX_SUBFUZZ",
+   "name": "SUBFUZZ",
+   "topo": "TOPO_HARD",
+   "path": "dirt_process",
+   "params": [
+    "LEVEL",
+    "BASS",
+    "TREBLE",
+    "GAIN"
+   ],
+   "defaults": [
+    -8,
+    0,
+    0,
+    80,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 19,
+   "enum": "NIMB_FX_PHASE",
+   "name": "PHASE",
+   "topo": "TOPO_PHASE",
+   "path": "phase_process",
+   "params": [
+    "SPEED"
+   ],
+   "defaults": [
+    20,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 21,
+   "enum": "NIMB_FX_DLY",
+   "name": "DLY1",
+   "topo": "TOPO_DLY",
+   "path": "delay_process",
+   "params": [
+    "REPEAT RATE",
+    "INTENSITY",
+    "ECHO VOLUME"
+   ],
+   "defaults": [
+    40,
+    90,
+    96,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 22,
+   "enum": "NIMB_FX_PERC",
+   "name": "PERC",
+   "topo": "TOPO_PERC",
+   "path": "dirt_process",
+   "params": [
+    "HARMONICS",
+    "BALANCE"
+   ],
+   "defaults": [
+    74,
+    -8,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 23,
+   "enum": "NIMB_FX_OPUFF",
+   "name": "OPUFF",
+   "topo": "TOPO_FUZZOP",
+   "path": "dirt_process",
+   "params": [
+    "SUSTAIN",
+    "TONE",
+    "VOLUME",
+    "TONE SW"
+   ],
+   "defaults": [
+    74,
+    0,
+    -8,
+    1,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 24,
+   "enum": "NIMB_FX_OCTFUZZ",
+   "name": "OCTFUZZ",
+   "topo": "TOPO_OCTFUZZ",
+   "path": "dirt_process",
+   "params": [
+    "VOLUME",
+    "SUSTAIN",
+    "MELLOW-BRITE",
+    "OCTIVE"
+   ],
+   "defaults": [
+    -8,
+    72,
+    0,
+    1,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 25,
+   "enum": "NIMB_FX_GOLD",
+   "name": "GOLD",
+   "topo": "TOPO_GOLD",
+   "path": "dirt_process",
+   "params": [
+    "VOLUME"
+   ],
+   "defaults": [
+    -8,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 26,
+   "enum": "NIMB_FX_RV6HALL",
+   "name": "RV6HALL",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "TIME",
+    "TONE",
+    "E.LEVEL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 27,
+   "enum": "NIMB_FX_RV6PLATE",
+   "name": "RV6PLATE",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "TIME",
+    "TONE",
+    "E.LEVEL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 28,
+   "enum": "NIMB_FX_RV6ROOM",
+   "name": "RV6ROOM",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "TIME",
+    "TONE",
+    "E.LEVEL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 29,
+   "enum": "NIMB_FX_RV6SPRING",
+   "name": "RV6SPRING",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "TIME",
+    "TONE",
+    "E.LEVEL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 30,
+   "enum": "NIMB_FX_RV6MOD",
+   "name": "RV6MOD",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "TIME",
+    "TONE",
+    "E.LEVEL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 31,
+   "enum": "NIMB_FX_RV6DELAY",
+   "name": "RV6DELAY",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "TIME",
+    "TONE",
+    "E.LEVEL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 32,
+   "enum": "NIMB_FX_RV6SHIMMER",
+   "name": "RV6SHIMMER",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "TIME",
+    "TONE",
+    "E.LEVEL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 33,
+   "enum": "NIMB_FX_RV6DYN",
+   "name": "RV6DYN",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "TIME",
+    "TONE",
+    "E.LEVEL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 34,
+   "enum": "NIMB_FX_HOF2ROOM",
+   "name": "HOF2ROOM",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "DECAY",
+    "TONE",
+    "LEVEL",
+    "PRE-DELAY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 35,
+   "enum": "NIMB_FX_HOF2HALL",
+   "name": "HOF2HALL",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "DECAY",
+    "TONE",
+    "LEVEL",
+    "PRE-DELAY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 36,
+   "enum": "NIMB_FX_HOF2SPRING",
+   "name": "HOF2SPRING",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "DECAY",
+    "TONE",
+    "LEVEL",
+    "PRE-DELAY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 37,
+   "enum": "NIMB_FX_HOF2PLATE",
+   "name": "HOF2PLATE",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "DECAY",
+    "TONE",
+    "LEVEL",
+    "PRE-DELAY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 38,
+   "enum": "NIMB_FX_HOF2CHURCH",
+   "name": "HOF2CHURCH",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "DECAY",
+    "TONE",
+    "LEVEL",
+    "PRE-DELAY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 39,
+   "enum": "NIMB_FX_HOF2MOD",
+   "name": "HOF2MOD",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "DECAY",
+    "TONE",
+    "LEVEL",
+    "PRE-DELAY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 40,
+   "enum": "NIMB_FX_HOF2LOFI",
+   "name": "HOF2LOFI",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "DECAY",
+    "TONE",
+    "LEVEL",
+    "PRE-DELAY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 41,
+   "enum": "NIMB_FX_CTXROOM",
+   "name": "CTXROOM",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "BLEND",
+    "DELAY",
+    "DECAY",
+    "DAMPING"
+   ],
+   "defaults": [
+    0,
+    -64,
+    64,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 42,
+   "enum": "NIMB_FX_CTXHALL",
+   "name": "CTXHALL",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "BLEND",
+    "DELAY",
+    "DECAY",
+    "DAMPING"
+   ],
+   "defaults": [
+    0,
+    -64,
+    64,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 43,
+   "enum": "NIMB_FX_CTXCATH",
+   "name": "CTXCATH",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "BLEND",
+    "DELAY",
+    "DECAY",
+    "DAMPING"
+   ],
+   "defaults": [
+    0,
+    -64,
+    64,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 44,
+   "enum": "NIMB_FX_CTXGATED",
+   "name": "CTXGATED",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "BLEND",
+    "DELAY",
+    "DECAY",
+    "DAMPING"
+   ],
+   "defaults": [
+    0,
+    -64,
+    64,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 45,
+   "enum": "NIMB_FX_CTXPLATE",
+   "name": "CTXPLATE",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "BLEND",
+    "DELAY",
+    "DECAY",
+    "DAMPING"
+   ],
+   "defaults": [
+    0,
+    -64,
+    64,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 46,
+   "enum": "NIMB_FX_CTXDELAY",
+   "name": "CTXDELAY",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "BLEND",
+    "DELAY",
+    "DECAY",
+    "DAMPING"
+   ],
+   "defaults": [
+    0,
+    -64,
+    64,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 47,
+   "enum": "NIMB_FX_VZ63SPRING",
+   "name": "VZ63SPRING",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 48,
+   "enum": "NIMB_FX_VZSPRING",
+   "name": "VZSPRING",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 49,
+   "enum": "NIMB_FX_VZPLATE",
+   "name": "VZPLATE",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 50,
+   "enum": "NIMB_FX_VZROOM",
+   "name": "VZROOM",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 51,
+   "enum": "NIMB_FX_VZCHAMBER",
+   "name": "VZCHAMBER",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 52,
+   "enum": "NIMB_FX_VZHALL",
+   "name": "VZHALL",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 53,
+   "enum": "NIMB_FX_VZDUCKING",
+   "name": "VZDUCKING",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 54,
+   "enum": "NIMB_FX_VZOCTO",
+   "name": "VZOCTO",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 55,
+   "enum": "NIMB_FX_VZCAVE",
+   "name": "VZCAVE",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 56,
+   "enum": "NIMB_FX_VZTILE",
+   "name": "VZTILE",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 57,
+   "enum": "NIMB_FX_VZECHO",
+   "name": "VZECHO",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "DECAY",
+    "TIME",
+    "TONE",
+    "TRAILS"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 58,
+   "enum": "NIMB_FX_PH3_4",
+   "name": "PH3_4",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 59,
+   "enum": "NIMB_FX_PH3_8",
+   "name": "PH3_8",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 60,
+   "enum": "NIMB_FX_PH3_10",
+   "name": "PH3_10",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 61,
+   "enum": "NIMB_FX_PH3_12",
+   "name": "PH3_12",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 62,
+   "enum": "NIMB_FX_PH3_FALL",
+   "name": "PH3_FALL",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 63,
+   "enum": "NIMB_FX_PH3_RISE",
+   "name": "PH3_RISE",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 64,
+   "enum": "NIMB_FX_PH3_STEP",
+   "name": "PH3_STEP",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 65,
+   "enum": "NIMB_FX_BF3_STD",
+   "name": "BF3_STD",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES",
+    "MANUAL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 66,
+   "enum": "NIMB_FX_BF3_ULTRA",
+   "name": "BF3_ULTRA",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES",
+    "MANUAL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 67,
+   "enum": "NIMB_FX_BF3_GATEPAN",
+   "name": "BF3_GATEPAN",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RES",
+    "MANUAL"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 68,
+   "enum": "NIMB_FX_L6_BARBER",
+   "name": "L6_BARBER",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "SPEED",
+    "FDBK",
+    "UP/DWN/ST",
+    "MIX"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 69,
+   "enum": "NIMB_FX_L6_PATTERN",
+   "name": "L6_PATTREM",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "SPEED",
+    "PATTERN STEP 1",
+    "PATTERN STEP 2",
+    "PATTERN STEP 3",
+    "PATTERN STEP 4"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 70,
+   "enum": "NIMB_FX_L6_TRICHR",
+   "name": "L6_TRICHR",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "SPEED",
+    "DEPTH 1",
+    "DEPTH 2",
+    "DEPTH 3",
+    "MIX"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 71,
+   "enum": "NIMB_FX_L6_RING",
+   "name": "L6_RING",
+   "topo": "TOPO_RING",
+   "path": "mod_process/MF_RING",
+   "params": [
+    "SPEED",
+    "DEPTH",
+    "SHAPE",
+    "AM/FM SELECT",
+    "MIX"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 72,
+   "enum": "NIMB_FX_L6_FREQSH",
+   "name": "L6_FREQSH",
+   "topo": "TOPO_FREQSH",
+   "path": "mod_process/MF_FREQSH",
+   "params": [
+    "FREQ",
+    "UP/DWN/ST",
+    "MIX"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 73,
+   "enum": "NIMB_FX_L6_ROTDUM",
+   "name": "L6_ROTDUM",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "SPEED",
+    "DEPTH",
+    "TONE",
+    "DRIVE",
+    "MIX"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 74,
+   "enum": "NIMB_FX_L6_ROTHRN",
+   "name": "L6_ROTHRN",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "SPEED",
+    "DEPTH",
+    "HORN DEPTH",
+    "DRIVE",
+    "MIX"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 75,
+   "enum": "NIMB_FX_L6_DIM",
+   "name": "L6_DIM",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "SWITCH 1",
+    "SWITCH 2",
+    "SWITCH 3",
+    "SWITCH 4",
+    "MIX"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 76,
+   "enum": "NIMB_FX_RM102",
+   "name": "RM102",
+   "topo": "TOPO_RING",
+   "path": "mod_process/MF_RING",
+   "params": [
+    "FREQUENCY",
+    "RATE",
+    "LFO AMOUNT",
+    "MIX",
+    "DRIVE",
+    "SQUARE-SINE",
+    "LO-HI"
+   ],
+   "defaults": [
+    0,
+    0,
+    -127,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 77,
+   "enum": "NIMB_FX_RMRR",
+   "name": "RMRR",
+   "topo": "TOPO_RING",
+   "path": "mod_process/MF_RING",
+   "params": [
+    "VOLUME",
+    "MIX",
+    "LPF",
+    "FREQ",
+    "SQ/SI",
+    "HI/LO"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 78,
+   "enum": "NIMB_FX_CS3",
+   "name": "CS3",
+   "topo": "TOPO_COMP",
+   "path": "mod_process/MF_COMP",
+   "params": [
+    "LEVEL",
+    "TONE",
+    "ATTACK",
+    "SUSTAIN"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 79,
+   "enum": "NIMB_FX_GCB95",
+   "name": "GCB95",
+   "topo": "TOPO_WAH",
+   "path": "mod_process/MF_WAH",
+   "params": [
+    "SWEEP"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 80,
+   "enum": "NIMB_FX_CE2",
+   "name": "CE2",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "RATE",
+    "DEPTH"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 81,
+   "enum": "NIMB_FX_DEM",
+   "name": "DEM",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "COLOR",
+    "RANGE",
+    "RATE",
+    "FILTER MATRIX"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 82,
+   "enum": "NIMB_FX_UV1",
+   "name": "UV1",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "Speed",
+    "Volume",
+    "Intensity",
+    "Chorus/Vibrato"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 83,
+   "enum": "NIMB_FX_JHW3",
+   "name": "JHW3",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "SPEED",
+    "LEVEL",
+    "DEPTH",
+    "VIBE"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 84,
+   "enum": "NIMB_FX_OC2",
+   "name": "OC2",
+   "topo": "TOPO_OCTDOWN",
+   "path": "mod_process/MF_OCT",
+   "params": [
+    "DIRECT LEVEL",
+    "OCT 1",
+    "OCT 2"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 85,
+   "enum": "NIMB_FX_NS2RED",
+   "name": "NS2RED",
+   "topo": "TOPO_GATE",
+   "path": "mod_process/MF_GATE",
+   "params": [
+    "THRESHOLD",
+    "DECAY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 87,
+   "enum": "NIMB_FX_F6G15",
+   "name": "FENDER63",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "DWELL",
+    "MIXER",
+    "TONE"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 88,
+   "enum": "NIMB_FX_CE5",
+   "name": "CE5",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "E.LEVEL",
+    "RATE",
+    "DEPTH",
+    "HIGH FILTER",
+    "LOW FILTER"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 89,
+   "enum": "NIMB_FX_PH45",
+   "name": "PH45",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "SPEED"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 90,
+   "enum": "NIMB_FX_PH100",
+   "name": "PH100",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "SPEED",
+    "INTENSITY"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 91,
+   "enum": "NIMB_FX_PN2",
+   "name": "PN2",
+   "topo": "TOPO_TREM",
+   "path": "mod_process/MF_TREM",
+   "params": [
+    "DEPTH",
+    "RATE",
+    "PAN/TREM"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 92,
+   "enum": "NIMB_FX_TR2",
+   "name": "TR2",
+   "topo": "TOPO_TREM",
+   "path": "mod_process/MF_TREM",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "WAVE"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 93,
+   "enum": "NIMB_FX_VB2STD",
+   "name": "VB2STD",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RISE TIME",
+    "MODE"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 94,
+   "enum": "NIMB_FX_VB2CUS",
+   "name": "VB2CUS",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RISE TIME",
+    "MODE"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 95,
+   "enum": "NIMB_FX_TSPRSHORT",
+   "name": "TSPRSHORT",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "LEVEL",
+    "DWELL",
+    "TONE",
+    "TREM DEPTH",
+    "TREM RATE",
+    "TREM TYPE"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    -127,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 96,
+   "enum": "NIMB_FX_TSPRLONG",
+   "name": "TSPRLONG",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "MIX",
+    "LEVEL",
+    "DWELL",
+    "TONE",
+    "TREM DEPTH",
+    "TREM RATE",
+    "TREM TYPE"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    -127,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 98,
+   "enum": "NIMB_FX_DD8GLT",
+   "name": "DD8GLT",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_GLT",
+   "params": [
+    "TIME",
+    "FEEDBACK",
+    "E.LEVEL",
+    "CARRYOVER"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 99,
+   "enum": "NIMB_FX_SL2SLICER",
+   "name": "SL2SLICER",
+   "topo": "TOPO_TREM",
+   "path": "mod_process/MF_SLICE",
+   "params": [
+    "TYPE",
+    "VARIATION",
+    "ATTACK",
+    "DUTY",
+    "BALANCE"
+   ],
+   "defaults": [
+    0,
+    0,
+    0,
+    0,
+    64,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 100,
+   "enum": "NIMB_FX_SG1SLOWGEAR",
+   "name": "SG1SLOWGEAR",
+   "topo": "TOPO_CLEAN",
+   "path": "mod_process/MF_SWELL",
+   "params": [
+    "Sens",
+    "Attack"
+   ],
+   "defaults": [
+    64,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 101,
+   "enum": "NIMB_FX_SWATER",
+   "name": "SWATER",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_WATER",
+   "params": [
+    "RATE",
+    "DAMP",
+    "DEPTH",
+    "LPG",
+    "MIX",
+    "VOLUME"
+   ],
+   "defaults": [
+    32,
+    40,
+    64,
+    0,
+    64,
+    80,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 102,
+   "enum": "NIMB_FX_MUTRON3",
+   "name": "MUTRON3",
+   "topo": "TOPO_WAH",
+   "path": "mod_process/MF_AUTOWAH",
+   "params": [
+    "MODE",
+    "PEAK",
+    "GAIN",
+    "RANGE",
+    "DRIVE"
+   ],
+   "defaults": [
+    0,
+    0,
+    48,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 103,
+   "enum": "NIMB_FX_AW2",
+   "name": "AW2",
+   "topo": "TOPO_WAH",
+   "path": "mod_process/MF_AUTOWAH",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "MANUAL",
+    "SENS"
+   ],
+   "defaults": [
+    32,
+    48,
+    0,
+    48,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 104,
+   "enum": "NIMB_FX_SMALLSTONE",
+   "name": "SMALLSTONE",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "COLOR"
+   ],
+   "defaults": [
+    32,
+    40,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 105,
+   "enum": "NIMB_FX_PH2",
+   "name": "PH2",
+   "topo": "TOPO_PHASER2",
+   "path": "mod_process/MF_PHASER",
+   "params": [
+    "RATE",
+    "DEPTH",
+    "RESONANCE",
+    "MODE"
+   ],
+   "defaults": [
+    32,
+    64,
+    32,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 106,
+   "enum": "NIMB_FX_CE1",
+   "name": "CE1",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_DELAY",
+   "params": [
+    "INPUT SENSITIVITY",
+    "LEVEL CONTROL",
+    "CHORUS INTENSITY",
+    "VIBRATO DEPTH",
+    "VIBRATO RATE",
+    "CHORUS/VIBRATO"
+   ],
+   "defaults": [
+    0,
+    0,
+    64,
+    0,
+    48,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 107,
+   "enum": "NIMB_FX_DD5REV",
+   "name": "DD5REV",
+   "topo": "TOPO_MODDELAY",
+   "path": "mod_process/MF_REVDLY",
+   "params": [
+    "E.LEVEL",
+    "F.BACK",
+    "D.TIME"
+   ],
+   "defaults": [
+    64,
+    56,
+    48,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  },
+  {
+   "id": 108,
+   "enum": "NIMB_FX_RV7REV",
+   "name": "RV7REV",
+   "topo": "TOPO_REVERB",
+   "path": "mod_process/MF_REVERB",
+   "params": [
+    "LEVEL",
+    "LIVELINESS",
+    "DECAY",
+    "TAILS"
+   ],
+   "defaults": [
+    72,
+    48,
+    64,
+    0,
+    0,
+    0,
+    0,
+    0
+   ]
+  }
+ ]
+}
