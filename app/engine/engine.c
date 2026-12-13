@@ -34,9 +34,14 @@
 /* Device builds include no libc headers (as in app.c): bsp/chip/libc.c is
  * mem*-only and defines these with `unsigned` sizes; the toolchain's
  * <string.h> is not on the o2 units' include path. The engine uses nothing
- * else from string.h (no strcmp: see fx_pn_is_noop below). */
+ * else from string.h (no strcmp: see fx_pn_is_noop below); NULL and the one
+ * size_t cast are spelled out here instead. */
 void *memset(void *d, int c, unsigned int n);
 void *memcpy(void *d, const void *s, unsigned int n);
+#ifndef NULL
+#define NULL ((void *)0)
+#endif
+typedef unsigned int size_t;
 #endif
 
 /* The linker's POOL is 0x54000 = 344,064 bytes.  A 240 x 60 canvas costs
