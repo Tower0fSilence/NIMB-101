@@ -28,7 +28,16 @@
 #include "engine.h"
 #include "plat.h"
 #include "fastmath.h"
+#ifdef PLAT_HOST
 #include <string.h>
+#else
+/* Device builds include no libc headers (as in app.c): bsp/chip/libc.c is
+ * mem*-only and defines these with `unsigned` sizes; the toolchain's
+ * <string.h> is not on the o2 units' include path. The engine uses nothing
+ * else from string.h (no strcmp: see fx_pn_is_noop below). */
+void *memset(void *d, int c, unsigned int n);
+void *memcpy(void *d, const void *s, unsigned int n);
+#endif
 
 /* The linker's POOL is 0x54000 = 344,064 bytes.  A 240 x 60 canvas costs
  * 14,400 bytes and build.py keeps 8,192 bytes spare, so the largest round
