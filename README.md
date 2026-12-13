@@ -489,7 +489,7 @@ regression fixtures.
 
 ```toml
 name = "nimb-101"
-id_prefix = "FM-1_101"
+id_prefix = "FM-1_103"
 usb_manufacturer = "NIMB"
 usb_product = "NIMB-101 FM-1"
 o2 = ["engine/*.c"]

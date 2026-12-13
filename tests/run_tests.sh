@@ -12,7 +12,7 @@ prod = "".join(
     for i in range(20)
     if data[i * 48 + 47] != 0x7D
 )
-assert prod == "FM-1_101000100", prod
+assert prod == "FM-1_103000101", prod
 assert len(data) > 100000, len(data)
 print("ok nimb-101.fwsc identity", prod, len(data), "bytes")
 PY
