@@ -1,0 +1,10 @@
+{
+  "what": "Pocket-sized no-input mixing board for the FM-1: four feedback strips, 101 effects per insert, endless feedback - no instruments, built for harsh noise and drone.",
+  "author": "Tower0fSilence",
+  "kinds": ["synth"],
+  "play": "https://Tower0fSilence.github.io/NIMB-101/emu/",
+  "cheat": "https://Tower0fSilence.github.io/NIMB-101/cheat/",
+  "image": "app/docs/img/screen-mixer.png",
+  "color": "#D679DE",
+  "sounds": "none"
+}
