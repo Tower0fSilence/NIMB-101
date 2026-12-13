@@ -1,6 +1,6 @@
 # NIMB-101: a no-input mixing board simulator for the M-VAVE FM-1 (fm1-base tools/build.py)
 name = "nimb-101"                # names the build's files: nimb-101.fwsc, nimb-101-X.Y.fwsc
-id_prefix = "FM-1_101"           # package identity: dev FM-1_10100, releases FM-1_101XXYYZZ
+id_prefix = "FM-1_103"           # package identity: dev FM-1_10300, releases FM-1_103XXYYZZ (103: hub-unique maker number, was 101 - collided with Subtract 101)
 usb_manufacturer = "NIMB"
 usb_product = "NIMB-101 FM-1"
 o2 = ["engine/*.c"]              # DSP units, compiled separately at -O2
