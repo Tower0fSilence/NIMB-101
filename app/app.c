@@ -432,8 +432,19 @@ static void settings_load(void)
         }
     } else if (got != (int)sizeof set)
         settings_defaults();
-    else {
+    else if (!nimb_engine_migrate_v2(&set)) {
         /* NIM4 object: fx_sanitize only retires IDs; loops stay in seconds. */
+        fx_sanitize();
+        if (!nimb_engine_valid(&set))
+            settings_defaults();
+        else {
+            settings_normalize(&set);
+            loop_fix();
+        }
+    } else {
+        /* A stored NIM2 object (same 228-byte size, V2 magic) was migrated
+         * in place above (loops doubled for the 32 kHz tick); sanitize and
+         * validate like any other loaded settings. */
         fx_sanitize();
         if (!nimb_engine_valid(&set))
             settings_defaults();

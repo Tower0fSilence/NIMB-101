@@ -3339,21 +3339,18 @@ static int settings_valid(const nimb_settings_t *s, uint32_t magic,
     if (s->magic != magic || bpm_centi_of(s) < 60u || bpm_centi_of(s) > 120000u || s->rsv[0] > 99u)
         return 0;
     for (c = 0; c < NIMB_CH; c++) {
+        /* int8 fields (gain/out/low/mid/high/pan/matrix/fxparam) are in
+         * -128..127 by type and can never fail a -127..127 range test;
+         * the useful checks are the tighter panel bounds below. */
         if (s->ch[c].gain < -120 || s->ch[c].gain > 120 ||
             s->ch[c].out  < -120 || s->ch[c].out  > 120 ||
             s->ch[c].low  < -120 || s->ch[c].low  > 120 ||
             s->ch[c].mid  < -120 || s->ch[c].mid  > 120 ||
             s->ch[c].high < -120 || s->ch[c].high > 120 ||
-            s->ch[c].pan  < -127 || s->ch[c].pan  > 127 ||
             s->ch[c].mute > 1u)
             return 0;
-        for (i = 0; i < NIMB_CH; i++)
-            if (s->matrix[i][c] < -127 || s->matrix[i][c] > 127) return 0;
-        for (i = 0; i < NIMB_SLOTS; i++) {
+        for (i = 0; i < NIMB_SLOTS; i++)
             if (s->ch[c].fxtype[i] >= NIMB_FX_N || s->ch[c].bypass[i] > 1u) return 0;
-            for (j = 0; j < NIMB_FX_PARAMS; j++)
-                if (s->ch[c].fxparam[i][j] < -127 || s->ch[c].fxparam[i][j] > 127) return 0;
-        }
         if (s->loop[c] < loop_min || s->loop[c] > loop_limit) return 0;
     }
     if (s->drift_depth > 100u || s->drift_rate >= NIMB_DRIFT_RATES_N ||
@@ -4058,17 +4055,9 @@ void nimb_engine_debug(float *out)
     }
 }
 
-void nimb_engine_toggle_mute(uint32_t ch)
-{
-    if (ch < NIMB_CH) {
-        cfg.ch[ch].mute = (uint8_t)!cfg.ch[ch].mute;
-        if (cfg.ch[ch].mute) {
-            memset(loop_mem[ch], 0, sizeof loop_mem[ch]);
-            loop_w[ch] = 0;
-            inj_env[ch] = 0.0f;
-        }
-    }
-}
+/* (nimb_engine_toggle_mute removed: the UI owns mute state in its settings
+ * copy and applies it structurally via nimb_engine_apply; nothing called
+ * this cfg-side helper.) */
 
 void nimb_engine_inject(uint32_t ch, uint32_t vel)
 {

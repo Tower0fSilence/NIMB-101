@@ -215,7 +215,6 @@ void nimb_engine_apply(const nimb_settings_t *s);
 void nimb_engine_reset(void);
 void nimb_engine_tap(uint32_t ms);
 void nimb_engine_inject(uint32_t ch, uint32_t vel);
-void nimb_engine_toggle_mute(uint32_t ch);
 void nimb_engine_render(int32_t *lr, uint32_t n, uint32_t master_q12);
 void nimb_engine_set_seed(uint32_t seed);          /* deterministic renders */
 uint32_t nimb_engine_growth(uint32_t ch);         /* 0 hiss, 1 edge, 2 singing */
