@@ -3335,7 +3335,7 @@ void nimb_engine_defaults(nimb_settings_t *s)
 static int settings_valid(const nimb_settings_t *s, uint32_t magic,
                           uint32_t loop_min, uint32_t loop_limit)
 {
-    uint32_t c, i, j;
+    uint32_t c, i;
     if (s->magic != magic || bpm_centi_of(s) < 60u || bpm_centi_of(s) > 120000u || s->rsv[0] > 99u)
         return 0;
     for (c = 0; c < NIMB_CH; c++) {
@@ -3964,9 +3964,24 @@ void nimb_engine_reset(void)
 
 /* ------------------------------------------------------------------- taps --- */
 
+/* Mean interval between the stored taps, oldest first.  The ring is not
+ * chronological once tap_i wraps and not clean after a reset, so walk it
+ * from the oldest entry (tap_i - tap_n) and only count forward gaps. */
+static uint32_t tap_avg(void)
+{
+    uint32_t i, sum = 0, n = 0, prev = 0;
+    uint32_t base = (tap_i - tap_n) & 3u;
+    for (i = 0; i < tap_n; i++) {
+        uint32_t t = taps[(base + i) & 3u];
+        if (i) { if (t > prev) { sum += t - prev; n++; } }
+        prev = t;
+    }
+    return n ? sum / n : 0u;
+}
+
 void nimb_engine_tap(uint32_t ms)
 {
-    uint32_t i, sum = 0, avg, centi;
+    uint32_t avg, centi;
     if (tap_n) {
         /* Fresh-start rule: a gap over 100 s always resets (that is also the
          * longest 0.01 Hz interval); once two taps exist, a gap over twice
@@ -3975,22 +3990,17 @@ void nimb_engine_tap(uint32_t ms)
         uint32_t gap = ms > last ? ms - last : 0u;
         uint32_t reset = gap > 110000u;   /* >100 s: fresh start (longest 0.01 Hz interval) */
         if (!reset && tap_n >= 2u && gap > 2000u) {
-            uint32_t prev_sum = 0, prev_avg;
-            for (i = 1u; i < tap_n; i++)
-                prev_sum += taps[i & 3u] > taps[(i - 1u) & 3u] ? taps[i & 3u] - taps[(i - 1u) & 3u] : 0u;
-            prev_avg = prev_sum / (tap_n - 1u);
+            uint32_t prev_avg = tap_avg();
             if (prev_avg && gap > 2u * prev_avg) reset = 1;
         }
-        if (reset) tap_n = 0;
+        if (reset) { tap_n = 0; tap_i = 0; memset(taps, 0, sizeof taps); }
     }
     taps[tap_i & 3u] = ms;
     tap_i = (tap_i + 1u) & 3u;
     if (tap_n < 4u) tap_n++;
     if (tap_n < 2u) return;
-    for (i = 1u; i < tap_n; i++)
-        sum += taps[i & 3u] > taps[(i - 1u) & 3u] ? taps[i & 3u] - taps[(i - 1u) & 3u] : 0u;
-    if (!sum) return;
-    avg = sum / (tap_n - 1u);
+    avg = tap_avg();
+    if (!avg) return;
     centi = 6000000u / (avg ? avg : 1u);
     if (centi < 60u) centi = 60u;          /* 0.01 Hz = 0.6 BPM */
     if (centi > 120000u) centi = 120000u;   /* 20 Hz = 1200 BPM */
