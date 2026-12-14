@@ -665,17 +665,13 @@ static int row_index(const uint8_t *map, uint32_t n, uint32_t key)
 static void open_insert(uint32_t c, uint32_t s)
 {
     char b[2];
-    int same;
     if (c >= NIMB_CH || s >= NIMB_SLOTS) return;
-    same = (ui.ch == (int32_t)c && ui.slot == (int32_t)s);
     select_ch(c);
     select_slot(s);
     ui.page = PAGE_FX;      /* white keys open the dedicated EFFECT page */
     ui.fxpage = 0u;
-    if (!same) {
-        nimb_fx_defaults(set.ch[c].fxtype[s], set.ch[c].fxparam[s]);
-        settings_apply();
-    }
+    /* Opening an insert never reloads its stored parameters (only an
+     * effect change in change_fx_to loads defaults). */
     b[0] = (char)('1' + (int32_t)s);
     b[1] = 0;
     set_bank_msg(BANK_FX, b);
@@ -757,8 +753,10 @@ static void change_slot(int32_t d)
     ui.slot = (uint32_t)wrap4((int32_t)ui.slot + d);
     ui.fxpage = 0u;                      /* a new insert always opens on page 1 */
     ui.focus = 0u;
-    nimb_fx_defaults(set.ch[ui.ch].fxtype[ui.slot], set.ch[ui.ch].fxparam[ui.slot]);
-    settings_apply();
+    /* Re-opening an existing insert must NOT reload its stored parameters
+     * (defaults load only in change_fx_to, on an actual effect change);
+     * this used to wipe the destination slot's tuning on every walk. */
+    ui.redraw = 1;
     type = set.ch[ui.ch].fxtype[ui.slot];
     app_say(nimb_fx_speech_name(type), nimb_fx_class_name(type));
 }
