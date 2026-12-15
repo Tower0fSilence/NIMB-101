@@ -15,7 +15,9 @@ A no-input mixing board simulator for the M-VAVE FM-1, built on
 
 Each of the four strips feeds only its own stereo feedback loop:
 mute → input gain → fixed resonant 3-band EQ → four insert slots →
-output gain → pan → private loop. The bipolar 4×4 matrix is a post-loop monitor
+output gain → pan → private loop. In short: **4 channels, each with 4 effect
+slots (16 inserts total), plus a bipolar 4×4 monitor matrix** that routes every
+finished strip to the left/right mix. The bipolar 4×4 matrix is a post-loop monitor
 router: it chooses each finished strip's contribution to the left and right mix,
 not another strip's input. There are no synth voices: the board sings from its
 own accumulated noise when loop gain passes unity. The mixer is deliberately
